@@ -80,6 +80,36 @@ for (const [w, h, label, extra] of [[1280, 600, 'short laptop window', {}], [960
   });
 }
 
+await test('the Full screen button on the start screen makes the game full screen on Android and computers', async () => {
+  const page = await browser.newPage({ viewport: { width: 800, height: 360 }, hasTouch: true, isMobile: true });
+  await page.goto(URL_);
+  await page.waitForSelector('#fullscreen-start', { state: 'visible' });
+  await page.click('#fullscreen-start');
+  await page.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 5000 });
+  assert(/Leave/.test(await page.textContent('#fullscreen-start')), 'button should offer to leave full screen');
+  await page.close();
+});
+
+await test('on iPhone the Full screen button explains Add to Home Screen', async () => {
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  await page.addInitScript(() => { delete Element.prototype.requestFullscreen; delete Element.prototype.webkitRequestFullscreen; });
+  await page.goto(URL_);
+  await page.waitForSelector('#fullscreen-start', { state: 'visible' });
+  await page.click('#fullscreen-start');
+  await page.waitForSelector('#ios-tip:not(.hidden)');
+  assert(/Add to Home Screen/.test(await page.textContent('#ios-tip')), 'tip text missing');
+  await page.click('#ios-tip-close');
+  await page.waitForSelector('#ios-tip', { state: 'hidden' });
+  await page.close();
+});
+
+await test('the web app manifest and its icons are in place', async () => {
+  const m = JSON.parse(await readFile(join(ROOT, 'manifest.webmanifest'), 'utf8'));
+  assert(m.display === 'fullscreen', 'manifest should open full screen');
+  for (const i of m.icons) await readFile(join(ROOT, i.src));
+});
+
 await test('picking a hero and switching a baddie off are remembered', async () => {
   const { page } = await openMenu();
   await page.click('#heroes-kids .hero >> nth=1');

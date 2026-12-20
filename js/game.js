@@ -83,8 +83,8 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 16; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v18';
+const ASSET_V = 17; // bump when sprites change so browsers fetch the new files
+const GAME_VERSION = 'v19';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -1648,6 +1648,31 @@ function showWin() {
   showPanel('Level ' + G.run.level + ' complete!', `<div class="say">Hooray! You beat ${BOSSES[G.L.bossKind].name}!</div>` + stats(true),
     [['▶ Next level!', () => startGame(null, next)], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'win', emoji: '🎉' });
 }
+// Full screen: Android and computers use the fullscreen API. iPhone Safari has none, so we show
+// how to Add to Home Screen instead (the manifest then opens the game with no browser bar).
+function setupFullscreen() {
+  const el = document.documentElement, d = document;
+  const canFS = !!(el.requestFullscreen || el.webkitRequestFullscreen);
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const installed = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+  const isFull = () => !!(d.fullscreenElement || d.webkitFullscreenElement);
+  const btns = [...document.querySelectorAll('.fs-btn')];
+  const refresh = () => {
+    const show = !installed && (canFS || (isIOS && isTouch));
+    for (const b of btns) { b.classList.toggle('hidden', !show); b.textContent = isFull() ? '⛶ Leave full screen' : '⛶ Full screen'; }
+  };
+  const toggle = () => {
+    if (!canFS) { $('#ios-tip').classList.remove('hidden'); return; }
+    if (isFull()) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
+    Promise.resolve((el.requestFullscreen || el.webkitRequestFullscreen).call(el, { navigationUI: 'hide' }))
+      .then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {});
+  };
+  for (const b of btns) b.addEventListener('click', e => { e.stopPropagation(); toggle(); });
+  $('#ios-tip-close').addEventListener('click', () => $('#ios-tip').classList.add('hidden'));
+  d.addEventListener('fullscreenchange', () => { refresh(); resize(); fitMenu(); });
+  d.addEventListener('webkitfullscreenchange', () => { refresh(); resize(); fitMenu(); });
+  refresh();
+}
 function buildMenu() {
   const mkThumb = (id, fw, fh, frame, scale) => { const c = document.createElement('canvas'); c.width = fw * scale; c.height = fh * scale;
     const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(IMG[id], frame * fw, 0, fw, fh, 0, 0, fw * scale, fh * scale); return c; };
@@ -1676,12 +1701,7 @@ function buildMenu() {
   $('#story-btn').addEventListener('click', () => { Sound.init(); $('#menu').classList.add('hidden'); Story.start(showMenu); });
   $('#mute-menu').addEventListener('click', () => { Sound.init(); toggleMute(); });
   updateMuteLabels();
-  $('#fullscreen').addEventListener('click', () => {
-    const el = document.documentElement;
-    const req = el.requestFullscreen || el.webkitRequestFullscreen;
-    if (req) Promise.resolve(req.call(el)).then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {});
-  });
-  if (!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)) $('#fullscreen').classList.add('hidden');
+  setupFullscreen();
   // story controls
   $('#skip-btn').addEventListener('click', e => { e.stopPropagation(); Story.skip(); });
   $('#story-ui').addEventListener('click', () => { Sound.init(); if (!Music.timer) Music.start('story'); Story.next(); });

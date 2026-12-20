@@ -6,6 +6,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#2b2540">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Crazy Fruits">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>The Crazy Fruits</title>
 <!-- always fetch the newest game files (GitHub Pages lets browsers cache for 10 minutes) -->
 <script>var TCF_T = Date.now(); document.write('<link rel="stylesheet" href="css/style.css?t=' + TCF_T + '">');</script>
@@ -25,6 +30,7 @@
       <button id="start-story" class="big">Start</button>
       <button id="skip-intro" class="small">Skip the story</button>
     </div>
+    <div class="menu-actions"><button id="fullscreen-start" class="small fs-btn">⛶ Full screen</button></div>
   </div>
 </div>
 
@@ -52,13 +58,27 @@
     <div class="menu-actions">
       <button id="play" class="big">▶ Play!</button>
       <button id="story-btn" class="small">📖 Watch the story</button>
-      <button id="fullscreen" class="small">⛶ Full screen</button>
+      <button id="fullscreen" class="small fs-btn">⛶ Full screen</button>
       <button id="mute-menu" class="small">Sound: on</button>
     </div>
     <p class="help keys-help">Move: Arrow keys or A / D &nbsp;·&nbsp; Jump: Space, W, Up or Z &nbsp;·&nbsp; Pause: P or Esc</p>
     <p class="help touch-help">Use the arrows at the bottom left to move and the big button on the right to jump. Turn your phone sideways for the best view.</p>
     <p id="best" class="help"></p>
     <p id="version" class="help version"></p>
+  </div>
+</div>
+
+<!-- iPhone/iPad: no full screen API in Safari, so explain Add to Home Screen -->
+<div id="ios-tip" class="overlay hidden">
+  <div class="panel-inner pause">
+    <div class="panel-emoji">📲</div>
+    <h2 class="tip-title">Play full screen on iPhone</h2>
+    <ol class="tip-steps">
+      <li>Tap the <b>Share</b> button <span class="share-ico">⬆️</span> in Safari's bar.</li>
+      <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+      <li>Open <b>Crazy Fruits</b> from your home screen. It plays with no browser bar!</li>
+    </ol>
+    <div class="tip-buttons"><button id="ios-tip-close">👍 Got it</button></div>
   </div>
 </div>
 
