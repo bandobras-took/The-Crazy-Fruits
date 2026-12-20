@@ -6,6 +6,8 @@
 
 ### [▶ Play it now](https://bandobras-took.github.io/The-Crazy-Fruits/)
 
+[![Game version](https://img.shields.io/github/v/release/bandobras-took/The-Crazy-Fruits?label=game%20version&color=ff8fc0&style=for-the-badge)](https://github.com/bandobras-took/The-Crazy-Fruits/releases/latest)
+
 Works in any modern browser on a PC, phone or tablet. There's nothing to install.
 Tap **⛶ Full screen** for the biggest view. On an iPhone, add it to your Home Screen to play full screen.
 
@@ -42,7 +44,7 @@ You can skip the story with the **Skip** button, or watch it again from the menu
 
 <p align="center"><img src="docs/img/menu.png" alt="The start menu" width="620"></p>
 
-The menu is made for little fingers: big hero cards, baddies you tap on or off, a bouncy **Play!** button, and it always fits on the screen, even on a phone held sideways. The menu shows the game version (now **v19**), so you can check you have the newest one.
+The menu is made for little fingers: big hero cards, baddies you tap on or off, a bouncy **Play!** button, and it always fits on the screen, even on a phone held sideways. The menu shows the game version, so you can check you have the newest one. The badge at the top of this page shows the newest version, and every version is listed under [Releases](https://github.com/bandobras-took/The-Crazy-Fruits/releases).
 
 ---
 
@@ -121,6 +123,7 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 - `index.html` is the page, and `manifest.webmanifest` plus `icons/` let it be added to a phone's Home Screen. `css/style.css` holds the menus and touch buttons. `js/game.js` is the whole game: levels, physics, baddies, bosses, story and sound.
 - `assets/` has Elena's sprite sheets (24×32 frames for heroes and baddies, 32×48 for bosses).
 - `docs/img/` has the pictures in this README.
+- **Versions:** bump `GAME_VERSION` in `js/game.js`. When it reaches `main`, the *Release game version* workflow tags it and publishes a GitHub Release, which updates the badge.
 - To play it on your own computer, run `python -m http.server` in this folder and open <http://localhost:8000>.
 - **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the five worlds, the gum factory ride, the boss fight, the pod-car ending and game over. They also run on GitHub after every change (see the Actions tab).
 

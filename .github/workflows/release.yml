@@ -1,0 +1,42 @@
+name: Release game version
+
+# Each time main gets a new GAME_VERSION in js/game.js, tag it and publish a GitHub Release,
+# so the version shows on the repo page (Releases) and in the README badge.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Read the game version
+        id: v
+        run: |
+          v=$(grep -oP "GAME_VERSION = '\K[^']+" js/game.js)
+          test -n "$v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/$v" >/dev/null; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Tag and publish the release
+        if: steps.v.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          pages="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/"
+          gh release create "$V" --target "$GITHUB_SHA" --title "Game version $V" --latest \
+            --notes "▶ Play it: $pages
+
+          The start menu shows **Game version $V** when you have this one. $(git log -1 --format=%s)" \
+            --generate-notes
