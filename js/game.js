@@ -84,7 +84,7 @@ function resize() {
 // ---------------------------------------------------------------- images
 const IMG = {};
 const ASSET_V = 14; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v15';
+const GAME_VERSION = 'v16';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {

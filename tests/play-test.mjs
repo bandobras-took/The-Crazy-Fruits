@@ -1,0 +1,197 @@
+// Automated play-tests for The Crazy Fruits.
+// Run with:  npm test   (or: node tests/play-test.mjs)
+// They start a tiny web server, open the game in a headless browser and check
+// that the menus, worlds, boss fight and level ending all still work.
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
+
+// ---------------------------------------------------------------- tiny static server
+const server = http.createServer(async (req, res) => {
+  const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '');
+  const file = path || 'index.html';
+  try { const body = await readFile(join(ROOT, file)); res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream' }); res.end(body); }
+  catch { res.writeHead(404); res.end('not found'); }
+});
+await new Promise(r => server.listen(0, r));
+const URL_ = `http://localhost:${server.address().port}/`;
+
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+let failed = 0, passed = 0;
+async function test(name, fn) {
+  try { await fn(); passed++; console.log('  ✓ ' + name); }
+  catch (e) { failed++; console.log('  ✗ ' + name + '\n      ' + (e && e.message || e).split('\n').join('\n      ')); }
+}
+function assert(ok, msg) { if (!ok) throw new Error(msg); }
+
+// Opens the game, skips the story and returns the page plus any page errors.
+async function openMenu(viewport = { width: 960, height: 544 }, extra = {}) {
+  const page = await browser.newPage({ viewport, ...extra });
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(URL_);
+  await page.waitForSelector('#skip-intro', { state: 'visible' });
+  await page.click('#skip-intro');
+  await page.waitForSelector('#menu:not(.hidden)');
+  return { page, errors };
+}
+async function startPlaying(page) {
+  await page.click('#play', { force: true }); // force: the Play button gently pulses
+  await page.waitForFunction(() => window.__tcf.state === 'play');
+}
+// Clicks a button on the pop-up panel once its pop-in animation has finished.
+async function clickPanelButton(page, n = 0) {
+  await page.waitForSelector('#panel:not(.hidden)');
+  await page.waitForFunction(() => document.querySelector('.panel-inner').getAnimations().every(a => a.playState !== 'running'));
+  await page.click(`#panel-buttons button >> nth=${n}`, { force: true }); // force: the main button gently pulses
+}
+// Runs the game forward n frames (60 frames = 1 second), quicker than waiting.
+const step = (page, n) => page.evaluate(n => window.__tcf.step(n), n);
+
+console.log('The Crazy Fruits play-tests');
+
+await test('the game loads and shows the story with no errors', async () => {
+  const page = await browser.newPage({ viewport: { width: 960, height: 544 } });
+  const errors = []; page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(URL_);
+  await page.click('#start-story');
+  await page.waitForFunction(() => window.__tcf.state === 'story');
+  await page.click('#skip-btn');
+  await page.waitForSelector('#menu:not(.hidden)');
+  assert(errors.length === 0, 'page errors: ' + errors.join(' | '));
+  await page.close();
+});
+
+for (const [w, h, label, extra] of [[1280, 600, 'short laptop window', {}], [960, 544, 'small window', {}], [1366, 768, 'laptop', {}],
+  [740, 360, 'phone held sideways', { hasTouch: true, isMobile: true }], [390, 844, 'phone held upright', { hasTouch: true, isMobile: true }]]) {
+  await test(`the Play button is on screen on a ${label} (${w}x${h})`, async () => {
+    const { page } = await openMenu({ width: w, height: h }, extra);
+    const r = await page.evaluate(() => { const b = document.querySelector('#play').getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; });
+    assert(r.top >= 0 && r.bottom <= h, `Play button is at ${Math.round(r.top)}-${Math.round(r.bottom)}px but the screen is ${h}px tall`);
+    await page.close();
+  });
+}
+
+await test('picking a hero and switching a baddie off are remembered', async () => {
+  const { page } = await openMenu();
+  await page.click('#heroes-kids .hero >> nth=1');
+  await page.click('#baddies .baddie >> nth=0');
+  await startPlaying(page);
+  const r = await page.evaluate(() => ({ hero: __tcf.G.hero.id, kinds: [...new Set(__tcf.G.L.enemies.map(e => e.kind))] }));
+  assert(r.hero === 'girl_blonde', 'expected Lena-Loo, got ' + r.hero);
+  assert(!r.kinds.includes('broccoli'), 'Broccoli Brute was switched off but still appears');
+  await page.evaluate(() => localStorage.clear());
+  await page.close();
+});
+
+await test('500 random levels are all fair: worlds, bosses, jumps and spiky baddies', async () => {
+  const { page } = await openMenu();
+  const r = await page.evaluate(() => {
+    const kinds = ['broccoli', 'banana', 'green_blob', 'spikey'], worlds = {}, problems = [];
+    for (let s = 1; s <= 500 && problems.length < 5; s++) {
+      const prev = ['meadow', 'desert', 'snow', 'candy', 'jungle'][s % 5];
+      const L = __tcf.generateLevel(s, kinds, 1 + (s % 8), prev);
+      worlds[L.biome] = (worlds[L.biome] || 0) + 1;
+      if (L.biome === prev) problems.push(`seed ${s}: same world twice in a row`);
+      if (!L.bossKind || !L.arenaX) problems.push(`seed ${s}: no boss arena`);
+      const spiky = L.enemies.filter(e => e.kind === 'spikey' || e.kind === 'green_blob').length;
+      if (spiky > 2) problems.push(`seed ${s}: ${spiky} spiky baddies`);
+      if (L.totalStars < 20) problems.push(`seed ${s}: only ${L.totalStars} stars`);
+      // every gap must be short enough to jump (moving platforms count as ground)
+      const covered = x => L.plats.some(p => x * 16 + 16 > Math.min(p.ax, p.bx) && x * 16 < Math.max(p.ax, p.bx) + p.w);
+      let gap = 0;
+      for (let x = 0; x < L.arenaX; x++) {
+        let solid = covered(x);
+        for (let y = 0; y < 17 && !solid; y++) solid = L.grid[y * L.stride + x] !== 0;
+        gap = solid ? 0 : gap + 1;
+        if (gap > 4) { problems.push(`seed ${s}: a ${gap}-tile gap at x=${x}`); break; }
+      }
+    }
+    return { worlds, problems };
+  });
+  assert(r.problems.length === 0, r.problems.join('; '));
+  for (const w of ['meadow', 'desert', 'snow', 'candy', 'jungle']) assert(r.worlds[w] > 40, `world ${w} only appeared ${r.worlds[w] || 0} times`);
+  await page.close();
+});
+
+await test('pausing shows the pause menu and Keep playing carries on', async () => {
+  const { page, errors } = await openMenu();
+  await startPlaying(page);
+  await page.keyboard.press('KeyP');
+  await page.waitForSelector('#panel:not(.hidden)');
+  assert((await page.textContent('#panel-title')) === 'Paused', 'pause title missing');
+  await clickPanelButton(page, 0);
+  await page.waitForFunction(() => window.__tcf.state === 'play');
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('the gum factory fires gum that hurts the boss', async () => {
+  const { page, errors } = await openMenu();
+  await startPlaying(page);
+  await page.evaluate(() => { const G = __tcf.G; G.player.x = (G.L.arenaX + 4) * 16; G.player.y = 150; });
+  await step(page, 160); // walk in, gate shuts, boss intro ends
+  const before = await page.evaluate(() => __tcf.G.boss && __tcf.G.boss.hp);
+  assert(before > 0, 'boss did not appear');
+  await page.evaluate(() => { const G = __tcf.G, m = G.machine, p = G.player;
+    G.boss.x = (G.L.arenaX + 24) * 16; p.inv = 9999; p.x = m.x + 74; p.y = 13 * 16 - 60; p.vy = 2; p.prevBottom = p.y + p.h; });
+  await step(page, 90);
+  const after = await page.evaluate(() => __tcf.G.boss && __tcf.G.boss.hp);
+  assert(after === before - 1, `boss health went from ${before} to ${after}`);
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('beating the boss leads to the pod cars, the win screen and a new world on level 2', async () => {
+  const { page, errors } = await openMenu();
+  await startPlaying(page);
+  const world1 = await page.evaluate(() => __tcf.G.L.biome);
+  await page.evaluate(() => { const G = __tcf.G; G.player.x = (G.L.arenaX + 4) * 16; G.player.y = 150; G.player.inv = 99999; });
+  await step(page, 160);
+  for (let i = 0; i < 12 && await page.evaluate(() => !!__tcf.G.boss && __tcf.G.boss.state !== 'dying'); i++) {
+    await page.evaluate(() => { const G = __tcf.G, b = G.boss, p = G.player; b.inv = 0; p.inv = 99999;
+      p.x = b.x + b.w / 2 - p.w / 2; p.y = b.y - p.h - 2; p.vy = 3; p.prevBottom = p.y + p.h; });
+    await step(page, 70);
+  }
+  await step(page, 150); // boss falls over, trophy drops
+  await page.evaluate(() => { const G = __tcf.G, t = G.trophy; if (t) { G.player.x = t.x; G.player.y = t.y; } });
+  await step(page, 5);
+  assert(await page.evaluate(() => window.__tcf.state === 'outro'), 'the pod-car ending did not start');
+  await step(page, 900);
+  await page.waitForSelector('#panel:not(.hidden)');
+  const title = await page.textContent('#panel-title');
+  assert(title === 'Level 1 complete!', 'win screen title was: ' + title);
+  assert(await page.locator('.rating span').count() === 3, 'star rating missing');
+  await clickPanelButton(page, 0);
+  try { await page.waitForFunction(() => window.__tcf.state === 'play' && __tcf.G.run.level === 2, null, { timeout: 5000 }); }
+  catch (e) { throw new Error('level 2 did not start: ' + JSON.stringify(await page.evaluate(() => [window.__tcf.state, __tcf.G && __tcf.G.run.level, document.querySelector('#panel').className, document.querySelector('#panel-title').textContent]))); }
+  const world2 = await page.evaluate(() => __tcf.G.L.biome);
+  assert(world2 !== world1, `level 2 used the same world (${world1}) again`);
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('losing every life shows the game over screen', async () => {
+  const { page, errors } = await openMenu();
+  await startPlaying(page);
+  await page.evaluate(() => { const G = __tcf.G; G.lives = 1; G.player.y = 17 * 16 + 40; });
+  await step(page, 200);
+  await page.waitForSelector('#panel:not(.hidden)');
+  const title = await page.textContent('#panel-title');
+  assert(/game over/i.test(title), 'game over title was: ' + title);
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await browser.close();
+server.close();
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

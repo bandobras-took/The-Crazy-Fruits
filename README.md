@@ -89,6 +89,7 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 - You have **3 hearts** and **3 lives**. Falling down a hole loses a life.
 - **4 checkpoints** in every level (at ¼, ½, ¾ and just before the boss) mean you never go back far.
 - **Every level is randomly made.** It has pits, stairs, tree stumps, floating clouds, platforms that slide and lifts that go up. Each level is a little harder than the last.
+- **Five worlds.** Each level takes place in a world picked at random: 🌼 Sunny Meadow, 🌵 Sandy Desert, ❄️ Snowy Peaks, 🍭 Candy Land or 🌴 Jungle Jumble. You never get the same world twice in a row.
 - The game keeps count of **levels completed** and **total stars**, and remembers your best.
 - Turn your phone sideways for the best view.
 
@@ -101,6 +102,7 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 - `assets/` has Elena's sprite sheets (24×32 frames for heroes and baddies, 32×48 for bosses).
 - `docs/img/` has the pictures in this README.
 - To play it on your own computer, run `python -m http.server` in this folder and open <http://localhost:8000>.
+- **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the five worlds, the boss fight, the pod-car ending and game over. They also run on GitHub after every change (see the Actions tab).
 
 <div align="center">
 
