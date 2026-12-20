@@ -58,7 +58,7 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 4; // bump when sprites change so browsers fetch the new files
+const ASSET_V = 6; // bump when sprites change so browsers fetch the new files
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -212,9 +212,13 @@ function generateLevel(seed, kinds, level = 1) {
   const set = (x, y, t) => { if (x >= 0 && x < STRIDE && y >= 0 && y < ROWS) grid[y * STRIDE + x] = t; };
   const col = (x, g) => { for (let y = g; y < ROWS; y++) set(x, y, GROUND); };
   const star = (tx, ty) => { if (ty >= 0) L.stars.push({ x: tx * T + 8, y: ty * T + 8, got: false }); };
+  let spikeys = 0; // only a couple of Spikeys per level
   const enemy = (tx, g) => {
     if (!kinds.length) return;
-    const k = pick(kinds), m = MINIONS[k];
+    let k = pick(kinds);
+    if (k === 'spikey' && spikeys >= 2) { const rest = kinds.filter(x => x !== 'spikey'); if (!rest.length) return; k = pick(rest); }
+    if (k === 'spikey') spikeys++;
+    const m = MINIONS[k];
     L.enemies.push({ kind: k, x: tx * T + (T - m.w) / 2, y: g * T - m.h, w: m.w, h: m.h, vx: 0, vy: 0,
       dir: -1, state: 'walk', t: ri(0, 200), active: false, onGround: false });
   };
@@ -661,7 +665,7 @@ function updateBoss() {
     case 'attack':
       b.vx = 0; if (b.t < 5) b.dir = towards;
       if (b.t === 20) bossAttack(b);
-      if (b.t === 38 && b.hp <= 2) bossAttack(b, true);
+      if (b.t === 38 && b.hp <= 2 && BOSSES[b.kind].attack === 'ha') bossAttack(b, true);
       if (b.t > 55) { b.state = 'walk'; b.t = 0; if (b.hp <= 3 && b.onGround) b.vy = -6.5; }
       break;
     case 'hurt':
@@ -701,8 +705,8 @@ function bossAttack(b, extra) {
   } else {
     const p = G.player, sx = b.x + b.w / 2 + b.dir * 20, sy = b.y + 8;
     const base = Math.atan2(p.y + p.h / 2 - sy, p.x + p.w / 2 - sx);
-    const n = b.hp <= 2 ? 5 : 3;
-    for (let i = 0; i < n; i++) { const a = base + (i - (n - 1) / 2) * 0.32, s = 1.8 + rage * 0.12;
+    const n = 1; // a single magic spark, easy to dodge
+    for (let i = 0; i < n; i++) { const a = base, s = 1.8 + rage * 0.12;
       G.projs.push({ kind: 'spark', x: sx - 5, y: sy - 5, w: 10, h: 10, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 360 }); }
   }
 }
@@ -952,7 +956,8 @@ function render() {
   ctx.imageSmoothingEnabled = false;
   const L = G.L;
   let cam = Math.round(G.cam);
-  const sx = G.shake ? Math.round(Math.sin(G.shake * 2.1) * 2) : 0, sy = G.shake ? Math.round(Math.cos(G.shake * 1.7) * 1.5) : 0;
+  const sx = 0, sy = 0;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, VW, VH);
   // shake moves the whole picture (background included) so nothing looks doubled
   ctx.save(); ctx.translate(sx, sy);
   drawSky(cam, G.arena || G.bossDone);
@@ -1440,9 +1445,10 @@ function buildMenu() {
   for (const [id, m] of Object.entries(MINIONS)) {
     const b = document.createElement('button'); b.className = 'baddie'; b.type = 'button';
     b.appendChild(mkThumb(id, 24, m.fh || 32, 0, 2));
-    const n = document.createElement('span'); n.textContent = m.name; b.appendChild(n);
-    const st = document.createElement('span'); st.className = 'state'; b.appendChild(st);
-    if (!m.stomp) { const no = document.createElement('span'); no.className = 'note'; no.textContent = "can't be squashed!"; b.appendChild(no); }
+    const info = document.createElement('span'); info.className = 'info'; b.appendChild(info);
+    const n = document.createElement('span'); n.textContent = m.name; info.appendChild(n);
+    const st = document.createElement('span'); st.className = 'state'; info.appendChild(st);
+    if (!m.stomp) { const no = document.createElement('span'); no.className = 'note'; no.textContent = "can't be squashed!"; info.appendChild(no); }
     const refresh = () => { const on = settings.enabled[id] !== false; b.classList.toggle('off', !on); st.textContent = on ? 'ON' : 'OFF'; };
     b.addEventListener('click', () => { settings.enabled[id] = settings.enabled[id] === false; saveSettings(); refresh(); });
     refresh(); bad.appendChild(b);
