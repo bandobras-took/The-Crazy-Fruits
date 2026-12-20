@@ -58,7 +58,7 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 6; // bump when sprites change so browsers fetch the new files
+const ASSET_V = 7; // bump when sprites change so browsers fetch the new files
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -1379,12 +1379,25 @@ window.__tcf = { get G() { return G; }, get state() { return state; }, step: n =
 // ---------------------------------------------------------------- UI
 function getBest() { const b = JSON.parse(localStorage.getItem('tcf-best') || 'null') || {}; return { levels: b.levels || 0, stars: b.stars || 0 }; }
 function saveBest(levels, stars) { const b = getBest(); localStorage.setItem('tcf-best', JSON.stringify({ levels: Math.max(b.levels, levels), stars: Math.max(b.stars, stars) })); }
+// shrink the menu to fit the screen so it never needs scrolling (short landscape phones)
+function fitMenu() {
+  const menu = $('#menu'), inner = menu.querySelector('.menu-inner');
+  if (menu.classList.contains('hidden')) return;
+  inner.style.transform = ''; inner.style.marginBottom = '';
+  const h = inner.offsetHeight, w = inner.offsetWidth;
+  const s = Math.min(1, (menu.clientHeight - 6) / h, (menu.clientWidth - 6) / w);
+  if (s < 1) {
+    inner.style.transformOrigin = 'top center';
+    inner.style.transform = `scale(${s})`;
+    inner.style.marginBottom = -(h * (1 - s)) + 'px';
+  }
+}
 function showMenu() {
   state = 'menu'; Music.stop(); G = null;
   $('#menu').classList.remove('hidden'); $('#panel').classList.add('hidden'); $('#touch').classList.add('hidden');
   const best = getBest();
   $('#best').textContent = best.levels || best.stars ? `Best: ${best.levels} level${best.levels === 1 ? '' : 's'} completed, ${best.stars} stars` : '';
-  resize();
+  resize(); fitMenu();
 }
 function startGame(seed, run) {
   Sound.init();
@@ -1471,8 +1484,8 @@ function buildMenu() {
 }
 
 // ---------------------------------------------------------------- boot
-addEventListener('resize', resize);
-addEventListener('orientationchange', () => setTimeout(resize, 200));
+addEventListener('resize', () => { resize(); fitMenu(); });
+addEventListener('orientationchange', () => setTimeout(() => { resize(); fitMenu(); }, 250));
 setupTouch();
 resize();
 buildTiles();

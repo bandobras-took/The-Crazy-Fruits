@@ -125,3 +125,5 @@ body:not(.touch) .touch-help { display: none; }
   .help { display: none; }
   #best { display: block; font-size: 11px; margin: 3px 0 0; }
 }
+#menu { overflow: hidden; }
+#menu .menu-inner { margin: 0 auto; }
