@@ -21,7 +21,7 @@ const HEROES = [
   { id: 'boy_ginger', name: 'Z-Man', team: 'kids', h: 28 },
 ];
 const MINIONS = {
-  broccoli:   { name: 'Broccoli Brute', w: 16, h: 28, fh: 35, speed: 0.45, stomp: true, ledge: true },
+  broccoli:   { name: 'Broccoli Brute', w: 16, h: 28, fh: 37, speed: 0.45, stomp: true, ledge: true },
   banana:     { name: 'Bad Banana',     w: 14, h: 28, speed: 0.7,  stomp: true, taunt: true },
   green_blob: { name: 'Sticky Lime',    w: 18, h: 22, speed: 0.55, stomp: false, hop: true },
   spikey:     { name: 'Spikey',         w: 18, h: 20, speed: 0.4,  stomp: false, ledge: true },
@@ -58,11 +58,12 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
+const ASSET_V = 4; // bump when sprites change so browsers fetch the new files
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
     const im = new Image(); im.onload = () => res(); im.onerror = () => res();
-    im.src = 'assets/' + id + '.png'; IMG[id] = im;
+    im.src = 'assets/' + id + '.png?v=' + ASSET_V; IMG[id] = im;
   })));
 }
 // draw a frame from a horizontal strip, centred on cx with its bottom at `bottom`
