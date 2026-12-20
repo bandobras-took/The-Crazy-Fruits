@@ -84,7 +84,7 @@ function resize() {
 // ---------------------------------------------------------------- images
 const IMG = {};
 const ASSET_V = 17; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v19';
+const GAME_VERSION = 'v20';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -1658,7 +1658,7 @@ function setupFullscreen() {
   const isFull = () => !!(d.fullscreenElement || d.webkitFullscreenElement);
   const btns = [...document.querySelectorAll('.fs-btn')];
   const refresh = () => {
-    const show = !installed && (canFS || (isIOS && isTouch));
+    const show = !installed && canFS;
     for (const b of btns) { b.classList.toggle('hidden', !show); b.textContent = isFull() ? '⛶ Leave full screen' : '⛶ Full screen'; }
   };
   const toggle = () => {
@@ -1669,9 +1669,28 @@ function setupFullscreen() {
   };
   for (const b of btns) b.addEventListener('click', e => { e.stopPropagation(); toggle(); });
   $('#ios-tip-close').addEventListener('click', () => $('#ios-tip').classList.add('hidden'));
+  setupInstall(isIOS, installed);
   d.addEventListener('fullscreenchange', () => { refresh(); resize(); fitMenu(); });
   d.addEventListener('webkitfullscreenchange', () => { refresh(); resize(); fitMenu(); });
   refresh();
+}
+// Install as an app: Android/Chrome gives us a real install prompt (beforeinstallprompt);
+// iPhone/iPad Safari has none, so the button shows the Add to Home Screen steps instead.
+function setupInstall(isIOS, installed) {
+  const btns = [...document.querySelectorAll('.install-btn')];
+  let prompt = null;
+  const show = on => btns.forEach(b => b.classList.toggle('hidden', !on));
+  show(!installed && isIOS);
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; if (!installed) show(true); fitMenu(); });
+  addEventListener('appinstalled', () => { prompt = null; show(false); fitMenu(); });
+  for (const b of btns) b.addEventListener('click', async e => {
+    e.stopPropagation();
+    if (prompt) { const p = prompt; prompt = null; p.prompt(); try { const r = await p.userChoice; if (r.outcome !== 'accepted') prompt = p; else show(false); } catch (err) {} }
+    else $('#ios-tip').classList.remove('hidden');
+  });
+  // the service worker makes the game installable and lets it open without internet
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))
+    navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 function buildMenu() {
   const mkThumb = (id, fw, fh, frame, scale) => { const c = document.createElement('canvas'); c.width = fw * scale; c.height = fh * scale;

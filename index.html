@@ -30,7 +30,7 @@
       <button id="start-story" class="big">Start</button>
       <button id="skip-intro" class="small">Skip the story</button>
     </div>
-    <div class="menu-actions"><button id="fullscreen-start" class="small fs-btn">⛶ Full screen</button></div>
+    <div class="menu-actions"><button id="install-start" class="small install-btn hidden">📲 Install the game</button><button id="fullscreen-start" class="small fs-btn">⛶ Full screen</button></div>
   </div>
 </div>
 
@@ -58,6 +58,7 @@
     <div class="menu-actions">
       <button id="play" class="big">▶ Play!</button>
       <button id="story-btn" class="small">📖 Watch the story</button>
+      <button id="install-menu" class="small install-btn hidden">📲 Install</button>
       <button id="fullscreen" class="small fs-btn">⛶ Full screen</button>
       <button id="mute-menu" class="small">Sound: on</button>
     </div>
@@ -68,15 +69,15 @@
   </div>
 </div>
 
-<!-- iPhone/iPad: no full screen API in Safari, so explain Add to Home Screen -->
+<!-- iPhone/iPad: no install prompt in Safari, so explain Add to Home Screen -->
 <div id="ios-tip" class="overlay hidden">
   <div class="panel-inner pause">
     <div class="panel-emoji">📲</div>
-    <h2 class="tip-title">Play full screen on iPhone</h2>
+    <h2 class="tip-title">Install The Crazy Fruits</h2>
     <ol class="tip-steps">
       <li>Tap the <b>Share</b> button <span class="share-ico">⬆️</span> in Safari's bar.</li>
       <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
-      <li>Open <b>Crazy Fruits</b> from your home screen. It plays with no browser bar!</li>
+      <li>Tap <b>Add</b>. Now open <b>Crazy Fruits</b> from your home screen. It plays full screen, like an app!</li>
     </ol>
     <div class="tip-buttons"><button id="ios-tip-close">👍 Got it</button></div>
   </div>

@@ -90,18 +90,49 @@ await test('the Full screen button on the start screen makes the game full scree
   await page.close();
 });
 
-await test('on iPhone the Full screen button explains Add to Home Screen', async () => {
+await test('on iPhone the Install button explains Add to Home Screen (and Full screen is hidden)', async () => {
   const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true,
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
   await page.addInitScript(() => { delete Element.prototype.requestFullscreen; delete Element.prototype.webkitRequestFullscreen; });
   await page.goto(URL_);
-  await page.waitForSelector('#fullscreen-start', { state: 'visible' });
-  await page.click('#fullscreen-start');
+  await page.waitForSelector('#install-start', { state: 'visible' });
+  assert(!(await page.isVisible('#fullscreen-start')), 'Full screen button should be hidden on iPhone');
+  await page.click('#install-start');
   await page.waitForSelector('#ios-tip:not(.hidden)');
   assert(/Add to Home Screen/.test(await page.textContent('#ios-tip')), 'tip text missing');
   await page.click('#ios-tip-close');
   await page.waitForSelector('#ios-tip', { state: 'hidden' });
   await page.close();
+});
+
+await test('on Android the Install button opens the real install prompt', async () => {
+  const page = await browser.newPage({ viewport: { width: 800, height: 360 }, hasTouch: true, isMobile: true });
+  await page.goto(URL_);
+  await page.waitForSelector('#tap-start:not(.hidden)');
+  assert(!(await page.isVisible('#install-start')), 'Install should stay hidden until the browser offers it');
+  await page.evaluate(() => { const e = new Event('beforeinstallprompt', { cancelable: true });
+    e.prompt = () => { window.__prompted = true; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); dispatchEvent(e); });
+  await page.waitForSelector('#install-start', { state: 'visible' });
+  await page.click('#install-start');
+  await page.waitForFunction(() => window.__prompted === true);
+  await page.waitForSelector('#install-start', { state: 'hidden' });
+  await page.close();
+});
+
+await test('the service worker installs and the game still opens with no internet', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 960, height: 544 } });
+  const page = await ctx.newPage();
+  await page.goto(URL_);
+  await page.waitForFunction(async () => { const r = await navigator.serviceWorker.getRegistration(); return !!(r && r.active); }, null, { timeout: 10000 });
+  await page.reload(); // now controlled by the service worker, which saves the files
+  await page.waitForSelector('#tap-start:not(.hidden)');
+  await page.waitForTimeout(500);
+  await ctx.setOffline(true);
+  await page.reload();
+  await page.waitForSelector('#tap-start:not(.hidden)', { timeout: 10000 });
+  await page.click('#skip-intro');
+  await page.waitForSelector('#menu:not(.hidden)');
+  await ctx.close();
 });
 
 await test('the web app manifest and its icons are in place', async () => {
