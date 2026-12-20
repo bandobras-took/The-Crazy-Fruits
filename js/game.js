@@ -58,7 +58,7 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 12; // bump when sprites change so browsers fetch the new files
+const ASSET_V = 13; // bump when sprites change so browsers fetch the new files
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -328,11 +328,12 @@ function generateLevel(seed, kinds, level = 1) {
     [flat, 2.6, 0], [blocks, 2.2, 0], [pit, 2, 0], [step, 1.5, 0], [stairs, 1, 0.05], [stumps, 1.2, 0],
     [movingH, 1.4, 0.1], [floats, 1.1, 0.2], [lift, 0.9, 0.15, g => g >= 11], [gauntlet, 1.3, 0.15],
   ];
-  let x, g = 13, last = null, cp = false;
+  let x, g = 13, last = null, cpi = 0;
+  const CPS = [0.25, 0.5, 0.75]; // checkpoints every quarter of the level (plus one before the boss)
   [x, g] = flat(0, 13, 0, 12, { noEnemy: true });
   while (x < MAIN) {
     const d = Math.min(1, x / MAIN + (level - 1) * 0.08);
-    if (!cp && x >= MAIN * 0.5) { const s = x; [x, g] = flat(x, g, d, 8, { noEnemy: true }); L.cps.push({ x: (s + 3) * T, g, got: false }); cp = true; continue; }
+    if (cpi < CPS.length && x >= MAIN * CPS[cpi]) { const s = x; [x, g] = flat(x, g, d, 8, { noEnemy: true }); L.cps.push({ x: (s + 3) * T, g, got: false }); cpi++; continue; }
     const opts = chunks.filter(c => c[0] !== last && d >= c[2] && (!c[3] || c[3](g)));
     let tot = opts.reduce((a, c) => a + c[1], 0), r = R() * tot, ch = opts[0];
     for (const c of opts) { r -= c[1]; if (r <= 0) { ch = c; break; } }
