@@ -22,8 +22,8 @@ const HEROES = [
 ];
 const MINIONS = {
   broccoli:   { name: 'Broccoli Brute', w: 16, h: 28, fh: 37, speed: 0.45, stomp: true, ledge: true },
-  banana:     { name: 'Bad Banana',     w: 14, h: 28, speed: 0.7,  stomp: true, taunt: true },
-  green_blob: { name: 'Sticky Lime',    w: 18, h: 22, speed: 0.55, stomp: false, hop: true },
+  banana:     { name: 'Bad Banana',     w: 14, h: 28, speed: 0.7,  stomp: true, taunt: true, ledge: true },
+  green_blob: { name: 'Sticky Lime',    w: 18, h: 22, speed: 0.55, stomp: false, hop: true, ledge: true },
   spikey:     { name: 'Spikey',         w: 18, h: 20, speed: 0.4,  stomp: false, ledge: true },
 };
 const BOSSES = {
@@ -58,7 +58,7 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 7; // bump when sprites change so browsers fetch the new files
+const ASSET_V = 8; // bump when sprites change so browsers fetch the new files
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -582,6 +582,7 @@ function updateEnemies() {
       if (m.hop && e.onGround && e.t % 120 === 60) e.vy = -4.5;
     }
     e.vy = Math.min(e.vy + GRAV, MAXFALL);
+    if (!e.onGround && m.hop) e.vx = 0;
     if (moveX(e, e.vx)) e.dir *= -1;
     moveY(e, e.vy);
     if (m.ledge && e.onGround) {
