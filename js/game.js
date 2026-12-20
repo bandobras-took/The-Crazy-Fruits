@@ -58,7 +58,7 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 10; // bump when sprites change so browsers fetch the new files
+const ASSET_V = 11; // bump when sprites change so browsers fetch the new files
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -627,9 +627,12 @@ function updateCamera() {
   const p = G.player, L = G.L;
   const target = p.x + p.w / 2 - VW * 0.42 + p.facing * 24;
   G.cam += (target - G.cam) * 0.1;
+  // On wide screens the view is wider than the arena; the lower limit must never be above the upper
+  // one, or the camera flips between two spots every frame (the 'doubled boss / gum machine' flash).
+  const max = L.camMax - VW;
   let min = 0;
-  if (G.arena || G.bossDone) min = Math.min(L.arenaX * T, L.W * T - VW);
-  G.cam = clamp(G.cam, min, L.camMax - VW);
+  if (G.arena || G.bossDone) min = Math.min(L.arenaX * T, max);
+  G.cam = clamp(G.cam, Math.min(min, max), max);
 }
 
 // ---------------------------------------------------------------- boss
