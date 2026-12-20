@@ -58,7 +58,7 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 9; // bump when sprites change so browsers fetch the new files
+const ASSET_V = 10; // bump when sprites change so browsers fetch the new files
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -1023,12 +1023,14 @@ function render() {
   const b = G.boss;
   if (b) {
     let f;
-    if (b.state === 'hurt' || b.state === 'dying') f = 7;
+    // (the sheet's own hurt frame is a pale ghost, which looked like a white flash over the gum machine)
+    if (b.state === 'hurt' || b.state === 'dying') f = 0;
     else if (b.state === 'attack' && b.t >= 12) f = 6;
     else if (Math.abs(b.vx) > 0.1) f = 2 + ((b.anim / 6 | 0) % 4);
     else f = (G.frame >> 5) % 2;
-    const flash = b.inv > 0 && b.state !== 'dying' && (G.frame >> 3) % 2;
-    drawFrame(IMG[b.kind], f, 32, 48, b.x + b.w / 2, b.y + b.h + 3, b.dir < 0 && !(f === 6 && b.kind === 'boss_red_hair'), 1.5, b.state === 'dying' ? Math.max(0, 1 - b.t / 110) : flash ? 0.45 : 1);
+    const wobble = b.state === 'hurt' && b.t < 30 ? Math.round(Math.sin(b.t * 1.3) * 2) : 0;
+    drawFrame(IMG[b.kind], f, 32, 48, b.x + b.w / 2 + wobble, b.y + b.h + 3, b.dir < 0 && !(f === 6 && b.kind === 'boss_red_hair'), 1.5, b.state === 'dying' ? Math.max(0, 1 - b.t / 110) : 1);
+    if (b.state === 'hurt' && b.t < 40) for (let i = 0; i < 3; i++) { const a = G.frame * 0.15 + i * 2.1; drawStar(b.x + b.w / 2 + Math.cos(a) * 14, b.y - 4 + Math.sin(a) * 4, 3.5, 0); }
     if (b.gummed > 0 && b.state !== 'dying') { drawGumBlob(b.x + b.w / 2, b.y + 4, 11); ctx.fillStyle = '#ff8fc0'; ctx.fillRect(b.x + 6, b.y + 8, 3, 6 + (G.frame % 40) / 8); }
   }
   // projectiles
