@@ -28,7 +28,7 @@ const MINIONS = {
 };
 const BOSSES = {
   boss_red_hair:    { name: 'Captain Cackle', attack: 'ha' },
-  boss_purple_cape: { name: 'The Mauve Wizard', attack: 'spark' },
+  boss_purple_cape: { name: 'The Mauve Wizard', attack: 'spark', fh: 53 },
 };
 // Worlds: each level picks one at random (never the same one twice in a row).
 const BIOMES = {
@@ -83,8 +83,8 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 14; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v16';
+const ASSET_V = 15; // bump when sprites change so browsers fetch the new files
+const GAME_VERSION = 'v17';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -393,6 +393,10 @@ function buildTiles() {
       g.fillStyle = t1; for (let i = 0; i < 16; i += 3) g.fillRect(i, 5, 2, 1 + (i % 2));
       if (B.sprinkles) { g.fillStyle = t0; g.fillRect(2, 5, 3, 3); g.fillRect(10, 5, 2, 4); } // dripping icing
       g.fillStyle = t2; g.fillRect(0, 0, 16, 1); g.fillRect(3, 1, 2, 1); g.fillRect(10, 1, 3, 1); });
+    // castle courtyard: stone slabs laid over this world's dirt
+    TILES['path_' + id] = mk(16, 16, g => { dirt(g); g.fillStyle = '#3c3850'; g.fillRect(0, 0, 16, 7);
+      g.fillStyle = '#8c86a8'; g.fillRect(0, 0, 7, 6); g.fillRect(8, 0, 8, 6); g.fillStyle = '#b5b0cc'; g.fillRect(0, 0, 7, 1); g.fillRect(8, 0, 8, 1);
+      g.fillStyle = '#6d6789'; g.fillRect(2, 3, 2, 1); g.fillRect(11, 2, 2, 1); });
   }
   TILES.brick = mk(16, 16, g => { g.fillStyle = '#c4532f'; g.fillRect(0, 0, 16, 16); g.fillStyle = '#7a2c16';
     g.fillRect(0, 7, 16, 1); g.fillRect(0, 15, 16, 1); g.fillRect(7, 0, 1, 7); g.fillRect(3, 8, 1, 7); g.fillRect(11, 8, 1, 7);
@@ -651,10 +655,10 @@ function updateCheckpoints() {
 }
 function updateArena() {
   const L = G.L, p = G.player;
+  if (G.arena && G.gateT < 24 && ++G.gateT === 24) { burst(L.arenaX * T + 8, 12 * T, '#8d7fc6', 16, 2); Sound.bump(); }
   if (!G.arena && !G.bossDone && p.x > (L.arenaX + 2) * T) {
-    G.arena = true;
+    G.arena = true; G.gateT = 0;
     for (let y = 0; y < 13; y++) setTile(L.arenaX, y, GATE);
-    burst(L.arenaX * T + 8, 12 * T, '#8d7fc6', 16, 2);
     spawnBoss();
   }
 }
@@ -667,7 +671,9 @@ function updateCamera() {
   const max = L.camMax - VW;
   let min = 0;
   if (G.arena || G.bossDone) min = Math.min(L.arenaX * T, max);
-  G.cam = clamp(G.cam, Math.min(min, max), max);
+  min = Math.min(min, max);
+  if (G.cam < min) G.cam += Math.min(min - G.cam, Math.max(1.5, (min - G.cam) * 0.08)); // glide, don't snap
+  G.cam = Math.min(G.cam, max);
 }
 
 // ---------------------------------------------------------------- boss
@@ -870,7 +876,7 @@ function drawSky(cam, dusk, B = biome()) {
     ctx.restore();
     ctx.fillStyle = B.sun; ctx.beginPath(); ctx.arc(sx, sy, 17, 0, 7); ctx.fill(); ctx.fillStyle = '#ffe066'; ctx.beginPath(); ctx.arc(sx, sy, 13, 0, 7); ctx.fill();
   }
-  if (dusk) { drawCastle(cam); return; }
+  if (dusk) { drawDuskHills(cam); return; }
   // far mountains with snow caps
   const mpar = 0.08, mw = 110, off = cam * mpar;
   for (let i = Math.floor(off / mw) - 1; i < Math.floor((off + VW) / mw) + 2; i++) {
@@ -928,14 +934,18 @@ function drawFarTree(B, x, y, r, i) {
   }
 }
 // boss arena backdrop: a big castle
-function drawCastle(cam) {
-  const fr = G ? G.frame : 0, off = Math.round(cam * 0.25) % 64;
-  const stone = '#4a3f6b', dark = '#352c52', light = '#5d5285', ground = 13 * T;
-  // distant hills
+function drawDuskHills(cam) {
   ctx.fillStyle = '#3d2f5c'; ctx.beginPath(); ctx.moveTo(0, VH);
   for (let x = 0; x <= VW + 8; x += 8) ctx.lineTo(x, 170 - 18 * Math.sin((x + cam * 0.1) * 0.012));
   ctx.lineTo(VW, VH); ctx.fill();
-  const cx = VW / 2 - (cam * 0.25) % 1 ;
+}
+// cx = where the castle's centre is on screen; it slides in from the right as you walk up to it
+function drawCastle(cam, cx = VW / 2) {
+  const fr = G ? G.frame : 0;
+  const stone = '#4a3f6b', dark = '#352c52', light = '#5d5285', ground = 13 * T;
+  const CW = Math.max(VW, 560) + 60, left = Math.round(cx - CW / 2), off = 0;
+  if (left > VW || left + CW < 0) return;
+  const at = k => Math.round(left + CW * k);
   // back towers
   const tower = (x, w, top, roof) => {
     ctx.fillStyle = stone; ctx.fillRect(x, top, w, ground - top);
@@ -953,24 +963,24 @@ function drawCastle(cam) {
   };
   // main wall
   const wallTop = 120;
-  ctx.fillStyle = stone; ctx.fillRect(0, wallTop, VW, ground - wallTop);
+  ctx.fillStyle = stone; ctx.fillRect(left, wallTop, CW, ground - wallTop);
   ctx.fillStyle = dark;
-  for (let y = wallTop + 6; y < ground; y += 12) { ctx.fillRect(0, y, VW, 1); for (let bx = -off + ((y / 12) % 2 ? 0 : 12); bx < VW; bx += 24) ctx.fillRect(bx, y, 1, 12); }
-  for (let bx = -off; bx < VW; bx += 16) { ctx.fillStyle = stone; ctx.fillRect(bx, wallTop - 8, 10, 8); }
+  for (let y = wallTop + 6; y < ground; y += 12) { ctx.fillRect(left, y, CW, 1); for (let bx = left + ((y / 12) % 2 ? 0 : 12); bx < left + CW; bx += 24) ctx.fillRect(bx, y, 1, 12); }
+  for (let bx = left; bx < left + CW; bx += 16) { ctx.fillStyle = stone; ctx.fillRect(bx, wallTop - 8, 10, 8); }
   // towers spread across the view
   const tw = [0.08, 0.36, 0.64, 0.92];
-  tw.forEach((k, i) => tower(Math.round(VW * k - 22), 44, i % 2 ? 60 : 78, true));
+  tw.forEach((k, i) => tower(at(k) - 22, 44, i % 2 ? 60 : 78, true));
   // big gate in the middle
-  const gx = VW / 2 - 34;
+  const gx = Math.round(cx) - 34;
   ctx.fillStyle = dark; ctx.fillRect(gx - 4, ground - 70, 76, 70); ctx.beginPath(); ctx.arc(gx + 34, ground - 70, 38, Math.PI, 0); ctx.fill();
   ctx.fillStyle = '#1d1830'; ctx.fillRect(gx, ground - 68, 68, 68); ctx.beginPath(); ctx.arc(gx + 34, ground - 68, 34, Math.PI, 0); ctx.fill();
   ctx.fillStyle = '#5d5873'; for (let bx = gx + 6; bx < gx + 66; bx += 10) ctx.fillRect(bx, ground - 96, 2, 96); for (let y = ground - 80; y < ground; y += 14) ctx.fillRect(gx, y, 68, 2);
   // banners
-  for (const k of [0.22, 0.78]) { const bx = VW * k - 10, wave = Math.sin(fr * 0.08 + k * 10) * 1.5;
+  for (const k of [0.22, 0.78]) { const bx = at(k) - 10, wave = Math.sin(fr * 0.08 + k * 10) * 1.5;
     ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.moveTo(bx, wallTop + 10); ctx.lineTo(bx + 20, wallTop + 10); ctx.lineTo(bx + 20 + wave, wallTop + 56); ctx.lineTo(bx + 10, wallTop + 48); ctx.lineTo(bx + wave, wallTop + 56); ctx.fill();
     ctx.save(); ctx.translate(bx + 10, wallTop + 28); TILES.starPath(ctx, 0, 0, 6, 2.6); ctx.fillStyle = '#ffd23f'; ctx.fill(); ctx.restore(); }
   // torches
-  for (const k of [0.15, 0.43, 0.57, 0.85]) { const tx = VW * k, ty = ground - 46; const fl = Math.sin(fr * 0.4 + k * 20) * 1.5;
+  for (const k of [0.15, 0.43, 0.57, 0.85]) { const tx = at(k), ty = ground - 46; const fl = Math.sin(fr * 0.4 + k * 20) * 1.5;
     ctx.fillStyle = 'rgba(255,170,60,.25)'; ctx.beginPath(); ctx.arc(tx, ty - 6, 14 + fl, 0, 7); ctx.fill();
     ctx.fillStyle = '#5c3417'; ctx.fillRect(tx - 1.5, ty - 2, 3, 12);
     ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.ellipse(tx, ty - 6, 4, 7 + fl, 0, 0, 7); ctx.fill();
@@ -1050,7 +1060,12 @@ function render() {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, VW, VH);
   // shake moves the whole picture (background included) so nothing looks doubled
   ctx.save(); ctx.translate(sx, sy);
-  drawSky(cam, G.arena || G.bossDone);
+  // seamless walk-up to the boss castle: the sky fades to night and the castle slides in from the horizon
+  const arenaMid = (L.arenaX + 15) * T, camMid = cam + VW / 2;
+  const night = (G.arena || G.bossDone) ? 1 : clamp((camMid - (L.arenaX * T - 520)) / 520, 0, 1);
+  drawSky(cam, false);
+  if (night > 0) { ctx.save(); ctx.globalAlpha = night; drawSky(cam, true); ctx.restore(); }
+  drawCastle(cam, VW / 2 + (arenaMid - camMid) * 0.55);
   ctx.save(); ctx.translate(-cam, 0);
   // decor
   for (const d of L.decor) if (d.x > cam - 40 && d.x < cam + VW + 20) drawDecor(d);
@@ -1074,7 +1089,7 @@ function render() {
     const t = L.grid[ty * L.stride + tx]; if (!t) continue;
     let img;
     switch (t) {
-      case GROUND: img = TILES[(tileAt(tx, ty - 1) === GROUND ? 'dirt_' : 'grass_') + L.biome]; break;
+      case GROUND: img = TILES[(tileAt(tx, ty - 1) === GROUND ? 'dirt_' : tx >= L.arenaX - 10 ? 'path_' : 'grass_') + L.biome]; break;
       case BRICK: img = TILES.brick; break;
       case SBLOCK: img = TILES['sblock' + ((G.frame >> 4) % 2)]; break;
       case USED: img = TILES.used; break;
@@ -1083,7 +1098,8 @@ function render() {
       case STUMP: img = tileAt(tx, ty - 1) === STUMP ? TILES.stump : TILES.stumpTop; break;
       case GATE: img = TILES.gate; break;
     }
-    let oy = 0; for (const b of G.bumps) if (b.tx === tx && b.ty === ty) oy = -Math.sin(b.t / 10 * Math.PI) * 5;
+    let oy = 0;
+    if (t === GATE && G.gateT < 24) oy = -(1 - G.gateT / 24) * 13 * T; for (const b of G.bumps) if (b.tx === tx && b.ty === ty) oy = -Math.sin(b.t / 10 * Math.PI) * 5;
     ctx.drawImage(img, tx * T, ty * T + oy);
   }
   // platforms
@@ -1118,7 +1134,7 @@ function render() {
     else if (Math.abs(b.vx) > 0.1) f = 2 + ((b.anim / 6 | 0) % 4);
     else f = (G.frame >> 5) % 2;
     const wobble = b.state === 'hurt' && b.t < 30 ? Math.round(Math.sin(b.t * 1.3) * 2) : 0;
-    drawFrame(IMG[b.kind], f, 32, 48, b.x + b.w / 2 + wobble, b.y + b.h + 3, b.dir < 0 && !(f === 6 && b.kind === 'boss_red_hair'), 1.5, b.state === 'dying' ? Math.max(0, 1 - b.t / 110) : 1);
+    drawFrame(IMG[b.kind], f, 32, BOSSES[b.kind].fh || 48, b.x + b.w / 2 + wobble, b.y + b.h + 3, b.dir < 0 && !(f === 6 && b.kind === 'boss_red_hair'), 1.5, b.state === 'dying' ? Math.max(0, 1 - b.t / 110) : 1);
     if (b.state === 'hurt' && b.t < 40) for (let i = 0; i < 3; i++) { const a = G.frame * 0.15 + i * 2.1; drawStar(b.x + b.w / 2 + Math.cos(a) * 14, b.y - 4 + Math.sin(a) * 4, 3.5, 0); }
     if (b.gummed > 0 && b.state !== 'dying') { drawGumBlob(b.x + b.w / 2, b.y + 4, 11); ctx.fillStyle = '#ff8fc0'; ctx.fillRect(b.x + 6, b.y + 8, 3, 6 + (G.frame % 40) / 8); }
   }
