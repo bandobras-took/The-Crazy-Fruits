@@ -83,8 +83,8 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 15; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v17';
+const ASSET_V = 16; // bump when sprites change so browsers fetch the new files
+const GAME_VERSION = 'v18';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -367,12 +367,14 @@ function generateLevel(seed, kinds, level = 1, prevBiome = null) {
     [x, g] = ch[0](x, g, d); last = ch[0];
   }
   // final approach + checkpoint before the boss
-  const s = x; [x, g] = flat(x, 13, 1, 9, { noEnemy: true }); L.cps.push({ x: (s + 3) * T, g: 13, got: false, boss: true });
+  const s = x; [x, g] = flat(x, 13, 1, 15, { noEnemy: true }); L.cps.push({ x: (s + 3) * T, g: 13, got: false, boss: true });
   L.arenaX = x;
+  L.parkX = (x - 7) * T; // the gum factory waits here, on its wheels
   for (let i = 0; i < ARENA + 26; i++) col(x + i, 13);
   for (let y = 0; y < 13; y++) set(x + ARENA - 1, y, STONE);
   L.wallX = x + ARENA - 1;
   L.camMax = (x + ARENA) * T;
+  L.stars = L.stars.filter(st => st.x < L.parkX - 8 || st.x > L.parkX + 100); // keep the parked factory clear
   L.W = x + ARENA + 26;
   L.bossKind = pick(Object.keys(BOSSES));
   L.totalStars = L.stars.length + grid.reduce((a, t) => a + (t === SBLOCK ? 1 : 0), 0);
@@ -435,7 +437,7 @@ function newGame(seed, run) {
     arena: false, bossDone: false, banner: 0, msg: null, shake: 0, nextLifeAt: (Math.floor(run.stars / 50) + 1) * 50,
     respawn: { x: 2 * T, g: 13 }, deathT: 0, starPulse: 0, outro: null,
     spd: 1 + Math.min(0.4, (run.level - 1) * 0.08),
-    machine: { x: (L.arenaX + 2) * T, cd: 0, press: 0 } };
+    machine: { x: L.parkX, cd: 0, press: 0, v: 0, spin: 0 }, ride: null };
   G.player = makePlayer(hero);
   placePlayer();
   G.cam = 0;
@@ -498,6 +500,7 @@ function update() {
   G.frame++;
   if (state === 'dying') { updateDying(); updateFx(); return; }
   if (state === 'outro') { updateOutro(); return; }
+  if (state === 'ride') { updateRide(); return; }
   G.time++;
   updatePlatforms();
   updatePlayer();
@@ -505,6 +508,7 @@ function update() {
   updateStars();
   updateCheckpoints();
   updateArena();
+  if (state === 'ride') return;
   updateBoss();
   updateMachine();
   updateProjs();
@@ -593,6 +597,7 @@ function updateDying() {
     if (G.arena && !G.bossDone) {
       for (let y = 0; y < 13; y++) setTile(G.L.arenaX, y, E);
       G.arena = false; G.boss = null; G.projs = []; G.machine.cd = 0;
+      Object.assign(G.machine, { x: G.L.parkX, v: 0 });
     }
     placePlayer(); p.hurtT = 0;
     G.cam = clamp(p.x - VW * 0.35, 0, G.L.camMax - VW);
@@ -655,12 +660,64 @@ function updateCheckpoints() {
 }
 function updateArena() {
   const L = G.L, p = G.player;
-  if (G.arena && G.gateT < 24 && ++G.gateT === 24) { burst(L.arenaX * T + 8, 12 * T, '#8d7fc6', 16, 2); Sound.bump(); }
-  if (!G.arena && !G.bossDone && p.x > (L.arenaX + 2) * T) {
-    G.arena = true; G.gateT = 0;
-    for (let y = 0; y < 13; y++) setTile(L.arenaX, y, GATE);
-    spawnBoss();
+  updateArenaGate();
+  if (G.arena || G.bossDone) return;
+  const m = G.machine;
+  // walk into the parked gum factory: hop in and drive it into the castle
+  if (state === 'play' && m.x === L.parkX && p.x + p.w > m.x + 6 && p.x < m.x + 92 && p.y + p.h > 13 * T - 80) { startRide(); return; }
+  if (p.x > (L.arenaX + 2) * T) { m.x = arenaSpot(); m.v = 0; startArena(); } // got in some other way
+}
+const arenaSpot = () => (G.L.arenaX + 2) * T;
+const SEAT_H = 14, seatSink = () => Math.min(11, G.player.h * 0.45);
+const seatY = () => 13 * T - 52 - SEAT_H - G.player.h + seatSink();
+function startArena() {
+  G.arena = true; G.gateT = 0;
+  for (let y = 0; y < 13; y++) setTile(G.L.arenaX, y, GATE);
+  spawnBoss();
+}
+function startRide() {
+  const p = G.player;
+  state = 'ride'; p.vx = 0; p.vy = 0; p.facing = 1; p.inv = 0; p.platform = null;
+  G.ride = { phase: 'hop', t: 0, sx: p.x, sy: p.y };
+  Sound.jump && Sound.jump();
+}
+function updateRide() {
+  const r = G.ride, p = G.player, m = G.machine; r.t++;
+  G.time++;
+  updatePlatforms(); updateEnemies();
+  const seatX = () => m.x + 21 - p.w / 2;
+  if (r.phase === 'hop') {
+    const k = Math.min(1, r.t / 30);
+    p.x = r.sx + (seatX() - r.sx) * k;
+    p.y = r.sy + (seatY() - r.sy) * k - Math.sin(k * Math.PI) * 40;
+    p.anim++;
+    if (k >= 1) { r.phase = 'wait'; r.t = 0; Sound.bump(); burst(m.x + 21, 13 * T - 58, '#ff8fc0', 8, 1.5); }
+  } else if (r.phase === 'wait') {
+    p.x = seatX(); p.y = seatY();
+    if (r.t > 24) { r.phase = 'drive'; r.t = 0; Sound.note(110, 0.4, 'sawtooth', 0.15, 0, 180); }
+  } else if (r.phase === 'drive') {
+    m.v = Math.min(3, m.v + 0.06);
+    m.x = Math.min(arenaSpot(), m.x + m.v);
+    if (G.frame % 4 === 0) G.parts.push({ x: m.x - 2, y: 13 * T - 4 - Math.random() * 6, vx: -0.6, vy: -0.3, life: 24, color: '#d9d4e8', size: 3 });
+    p.x = seatX(); p.y = seatY() - Math.abs(Math.sin(G.frame * 0.4)) * 1.5;
+    if (m.x >= arenaSpot()) { m.v = 0; r.phase = 'stop'; r.t = 0; startArena(); }
+  } else if (r.phase === 'stop') {
+    p.x = seatX(); p.y = seatY();
+    if (r.t > 30) { r.phase = 'out'; r.t = 0; r.sx = p.x; r.sy = p.y; Sound.jump && Sound.jump(); }
+  } else if (r.phase === 'out') {
+    const k = Math.min(1, r.t / 34), tx = m.x + 112, ty = 13 * T - p.h;
+    p.x = r.sx + (tx - r.sx) * k;
+    p.y = r.sy + (ty - r.sy) * k - Math.sin(k * Math.PI) * 48;
+    p.anim++;
+    if (k >= 1) { p.x = tx; p.y = ty; p.vx = 0; p.vy = 0; p.onGround = true; p.jumping = false; G.ride = null; state = 'play'; }
   }
+  m.spin += m.v / 6;
+  if (G.arena) { updateArenaGate(); updateBoss(); updateProjs(); }
+  updateFx(); updateCamera();
+  if (G.starPulse > 0) G.starPulse--;
+}
+function updateArenaGate() {
+  if (G.arena && G.gateT < 24 && ++G.gateT === 24) { burst(G.L.arenaX * T + 8, 12 * T, '#8d7fc6', 16, 2); Sound.bump(); }
 }
 function updateCamera() {
   const p = G.player, L = G.L;
@@ -757,8 +814,8 @@ function bossAttack(b, extra) {
 }
 // The gum shooter from Elena's story: jump on the lever to fire gum at the boss.
 const MACHINE_CD = 270;
-function leverRect() { const m = G.machine; return { x: m.x + 70, y: 13 * T - 30, w: 22, h: 10 }; }
-function nozzle() { const m = G.machine, a = -0.75; return { x: m.x + 44 + Math.cos(a) * 40, y: 13 * T - 46 + Math.sin(a) * 40 }; }
+function leverRect() { const m = G.machine; return { x: m.x + 70, y: 13 * T - 36, w: 22, h: 10 }; }
+function nozzle() { const m = G.machine, a = -0.75; return { x: m.x + 44 + Math.cos(a) * 40, y: 13 * T - 52 + Math.sin(a) * 40 }; }
 function updateMachine() {
   const m = G.machine, p = G.player;
   if (m.press > 0) m.press--;
@@ -1160,6 +1217,7 @@ function render() {
   // player
   const o = G.outro;
   if (!o || o.phase === 'arrive' || o.phase === 'walk' || o.phase === 'hop') drawPlayer();
+  if (G.ride && G.ride.phase !== 'hop' && G.ride.phase !== 'out') drawSeatTub();
   if (o) {
     for (const c of o.cars) drawPodCar(c.x, c.y - (o.phase === 'drive' ? Math.abs(Math.sin(G.frame * 0.4 + c.x)) * 2 : 0), c.id, 1);
     if (o.phase === 'arrive' && o.cars[0].x >= o.cars[0].tx) text('Hop in!', o.cars[0].x, o.cars[0].y - 60, { size: 10, align: 'center', color: '#ffd23f' });
@@ -1264,8 +1322,16 @@ function drawGumBlob(x, y, r) { ctx.fillStyle = '#ff8fc0'; ctx.strokeStyle = '#c
   for (let a = 0; a < Math.PI * 2; a += 0.4) ctx.lineTo(x + Math.cos(a) * r * (1 + 0.15 * Math.sin(a * 3)), y + Math.sin(a) * r * 0.8 * (1 + 0.15 * Math.cos(a * 4))); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillRect(x - r * 0.4, y - r * 0.4, 3, 2); }
 // the gum fatory machine in the boss arena
+function drawSeatTub() { // front of the roof seat, drawn over the hero so they sit inside
+  const x = G.machine.x, y = 13 * T - 52;
+  ctx.fillStyle = '#e8483b'; ctx.fillRect(x + 6, y - SEAT_H, 30, SEAT_H);
+  ctx.strokeStyle = '#2b2540'; ctx.lineWidth = 2; ctx.strokeRect(x + 6, y - SEAT_H, 30, SEAT_H);
+  ctx.fillStyle = '#ffd23f'; ctx.fillRect(x + 9, y - SEAT_H + 4, 24, 2);
+}
 function drawMachine() {
-  const m = G.machine, x = m.x, y = 13 * T, ready = G.arena && G.boss && m.cd === 0;
+  const m = G.machine, x = m.x, y = 13 * T - 6, ready = G.arena && G.boss && m.cd === 0;
+  // seat hatch on the roof
+  if (!G.ride) { ctx.fillStyle = '#e8483b'; ctx.fillRect(x + 6, y - 46 - SEAT_H, 30, SEAT_H); ctx.strokeStyle = '#2b2540'; ctx.lineWidth = 2; ctx.strokeRect(x + 6, y - 46 - SEAT_H, 30, SEAT_H); ctx.fillStyle = '#ffd23f'; ctx.fillRect(x + 9, y - 46 - SEAT_H + 4, 24, 2); }
   ctx.strokeStyle = '#2b2540'; ctx.lineWidth = 2;
   ctx.fillStyle = '#e6dd6a'; ctx.fillRect(x, y - 46, 70, 46); ctx.strokeRect(x, y - 46, 70, 46);
   ctx.fillStyle = '#cfc552'; ctx.fillRect(x + 1, y - 10, 68, 9);
@@ -1276,6 +1342,14 @@ function drawMachine() {
   // cooldown gauge
   const k = G.arena && G.boss ? 1 - m.cd / MACHINE_CD : 1;
   ctx.fillStyle = '#2b2540'; ctx.fillRect(x + 6, y - 14, 44, 5); ctx.fillStyle = ready ? '#ff8fc0' : '#c2457f'; ctx.fillRect(x + 7, y - 13, 42 * k, 3);
+  // wheels
+  for (const wx of [x + 12, x + 35, x + 58]) {
+    ctx.fillStyle = '#2b2540'; ctx.beginPath(); ctx.arc(wx, y, 7, 0, 7); ctx.fill();
+    ctx.fillStyle = '#c9c3dd'; ctx.beginPath(); ctx.arc(wx, y, 4, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#2b2540'; ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let i = 0; i < 2; i++) { const a = m.spin + i * Math.PI / 2; ctx.moveTo(wx - Math.cos(a) * 4, y - Math.sin(a) * 4); ctx.lineTo(wx + Math.cos(a) * 4, y + Math.sin(a) * 4); }
+    ctx.stroke();
+  }
   drawShooter(x + 44, y - 46, -0.75);
   // lever (handle)
   const lv = leverRect(), down = m.press > 0;
@@ -1283,6 +1357,8 @@ function drawMachine() {
   const glow = ready ? 0.5 + 0.5 * Math.sin(G.frame * 0.15) : 0;
   if (glow) { ctx.fillStyle = `rgba(255,143,192,${0.35 * glow})`; ctx.beginPath(); ctx.arc(lv.x + lv.w / 2, lv.y + 3, 16, 0, 7); ctx.fill(); }
   ctx.fillStyle = ready ? '#e8483b' : '#9a7b8a'; ctx.fillRect(lv.x, (down ? lv.y + 4 : lv.y), lv.w, 6); ctx.strokeStyle = '#2b2540'; ctx.lineWidth = 1.5; ctx.strokeRect(lv.x, (down ? lv.y + 4 : lv.y), lv.w, 6);
+  if (!G.arena && !G.bossDone && state === 'play' && m.x === G.L.parkX && G.player.x > m.x - 160)
+    text('HOP IN!', x + 21, y - 66 + Math.sin(G.frame * 0.2) * 2, { size: 9, align: 'center', color: '#ffd23f' });
   if (ready && G.boss && G.boss.state !== 'intro') text('JUMP!', lv.x + lv.w / 2, lv.y - 16 + Math.sin(G.frame * 0.2) * 2, { size: 8, align: 'center', color: '#ff8fc0' });
 }
 
@@ -1474,9 +1550,9 @@ function frame(ts) {
     return;
   }
   if (!G) { drawIdle(ts); return; }
-  if (state === 'play' || state === 'dying' || state === 'outro') {
+  if (state === 'play' || state === 'dying' || state === 'outro' || state === 'ride') {
     acc += dt; let n = 0;
-    while (acc >= 1 / 60 && n < 5) { update(); acc -= 1 / 60; n++; if (state !== 'play' && state !== 'dying' && state !== 'outro') break; }
+    while (acc >= 1 / 60 && n < 5) { update(); acc -= 1 / 60; n++; if (state !== 'play' && state !== 'dying' && state !== 'outro' && state !== 'ride') break; }
   } else acc = 0;
   render();
 }

@@ -134,6 +134,25 @@ await test('pausing shows the pause menu and Keep playing carries on', async () 
   await page.close();
 });
 
+await test('the hero hops into the gum factory, drives into the castle and jumps out to face the boss', async () => {
+  const { page, errors } = await openMenu();
+  await startPlaying(page);
+  await page.evaluate(() => { const G = __tcf.G, p = G.player; p.inv = 99999; p.x = G.machine.x - 30; p.y = 13 * 16 - p.h; p.vx = 0; });
+  let rode = false;
+  for (let i = 0; i < 40 && !rode; i++) { await page.keyboard.down('ArrowRight'); await step(page, 3); rode = await page.evaluate(() => __tcf.state === 'ride'); }
+  await page.keyboard.up('ArrowRight');
+  assert(rode, 'walking into the gum factory did not start the ride');
+  await step(page, 600);
+  const r = await page.evaluate(() => { const G = __tcf.G; return { state: __tcf.state, arena: G.arena, boss: !!G.boss,
+    mx: G.machine.x, spot: (G.L.arenaX + 2) * 16, px: G.player.x, gate: G.L.arenaX * 16 }; });
+  assert(r.state === 'play', 'hero did not get out, state is ' + r.state);
+  assert(r.arena && r.boss, 'the boss fight did not start');
+  assert(r.mx === r.spot, `factory stopped at ${r.mx}, not ${r.spot}`);
+  assert(r.px > r.gate + 32, 'hero is not inside the castle');
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
 await test('the gum factory fires gum that hurts the boss', async () => {
   const { page, errors } = await openMenu();
   await startPlaying(page);
