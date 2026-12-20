@@ -30,6 +30,31 @@ const BOSSES = {
   boss_red_hair:    { name: 'Captain Cackle', attack: 'ha' },
   boss_purple_cape: { name: 'The Mauve Wizard', attack: 'spark' },
 };
+// Worlds: each level picks one at random (never the same one twice in a row).
+const BIOMES = {
+  meadow: { name: 'Sunny Meadow', sky: ['#4fa8f0', '#a8dcff', '#e6f6ff'], sun: '#fff3a0',
+    far: '#8fa8d8', cap: '#f4f8ff', hill1: '#a6dc8e', hill2: '#6cc456', farTree: '#4f9e46', farShape: 'tree',
+    top: ['#5cc43f', '#3d9a2b', '#8be06a'], dirt: ['#a8662f', '#8a4f22', '#c27c3d'], leaf: ['#3d9a2b', '#5cc43f', '#2f8a3a'],
+    decor: ['bush', 'flower', 'flower', 'tree', 'grass', 'grass', 'rock', 'mushroom', 'fence', 'tree2'] },
+  desert: { name: 'Sandy Desert', sky: ['#f39a5b', '#ffcf8f', '#fff0cf'], sun: '#fff8d0',
+    far: '#e3a868', cap: null, hill1: '#efcd86', hill2: '#e0b56a', farTree: '#5f9a48', farShape: 'cactus',
+    top: ['#f4d98f', '#d9b064', '#fff0bf'], dirt: ['#d89a55', '#b97a3c', '#eab676'], leaf: ['#4f8a3c', '#6fae52', '#3f7a32'],
+    decor: ['cactus', 'cactus', 'rock', 'drygrass', 'drygrass', 'palm', 'cactus2'] },
+  snow: { name: 'Snowy Peaks', sky: ['#7fb2e0', '#cfe4f7', '#f4fbff'], sun: '#fffbe6',
+    far: '#a9bde2', cap: '#ffffff', hill1: '#e3eef9', hill2: '#cddff0', farTree: '#4f7f8a', farShape: 'pine',
+    top: ['#f6fbff', '#c9dcef', '#ffffff'], dirt: ['#8495b5', '#6a7a99', '#a2b2cf'], leaf: ['#3f7a6a', '#5f9a8a', '#2f6a5a'],
+    decor: ['pine', 'pine', 'snowman', 'rock', 'snowbush', 'snowbush'], weather: 'snow' },
+  candy: { name: 'Candy Land', sky: ['#ff9ccf', '#ffd0ea', '#fff2fa'], sun: '#fff6c8',
+    far: '#f6a6d2', cap: '#ffffff', hill1: '#ffc7e4', hill2: '#f59ac8', farTree: '#ff6fa8', farShape: 'lolly',
+    top: ['#ff8fc0', '#d9609a', '#ffd0e6'], dirt: ['#8a5a3c', '#6b4228', '#a8754f'], leaf: ['#ff6fa8', '#ffb3d9', '#e84a8a'],
+    decor: ['lolly', 'cane', 'gumdrop', 'gumdrop', 'lolly', 'cane'], sprinkles: true },
+  jungle: { name: 'Jungle Jumble', sky: ['#3fae8f', '#9fe0c0', '#e2fff0'], sun: '#fff3a0',
+    far: '#4f9a7a', cap: null, hill1: '#4fae62', hill2: '#2f9a4a', farTree: '#20703a', farShape: 'palm',
+    top: ['#3fbf3a', '#2a8a28', '#7fe06a'], dirt: ['#6b4422', '#52321a', '#875a32'], leaf: ['#2a8a3a', '#3fae4a', '#1f6a2c'],
+    decor: ['palm', 'fern', 'fern', 'bush', 'flower', 'mushroom', 'palm'] },
+};
+const BIOME_IDS = Object.keys(BIOMES);
+const biome = () => BIOMES[(G && G.L.biome) || 'meadow'];
 
 // ---------------------------------------------------------------- helpers
 const $ = s => document.querySelector(s);
@@ -59,7 +84,7 @@ function resize() {
 // ---------------------------------------------------------------- images
 const IMG = {};
 const ASSET_V = 14; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v14';
+const GAME_VERSION = 'v15';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -204,12 +229,13 @@ const saveSettings = () => localStorage.setItem('tcf-settings', JSON.stringify(s
 Sound.muted = settings.muted;
 
 // ---------------------------------------------------------------- level generation
-function generateLevel(seed, kinds, level = 1) {
+function generateLevel(seed, kinds, level = 1, prevBiome = null) {
   const R = rng(seed), ri = (a, b) => a + Math.floor(R() * (b - a + 1));
   const pick = a => a[Math.floor(R() * a.length)], chance = p => R() < p;
+  const biomeId = pick(BIOME_IDS.filter(b => b !== prevBiome)), BI = BIOMES[biomeId];
   const STRIDE = 420, MAIN = 210, ARENA = 30;
   const grid = new Uint8Array(STRIDE * ROWS);
-  const L = { grid, stride: STRIDE, W: STRIDE, stars: [], enemies: [], plats: [], cps: [], decor: [], seed };
+  const L = { grid, stride: STRIDE, W: STRIDE, stars: [], enemies: [], plats: [], cps: [], decor: [], seed, biome: biomeId };
   const set = (x, y, t) => { if (x >= 0 && x < STRIDE && y >= 0 && y < ROWS) grid[y * STRIDE + x] = t; };
   const col = (x, g) => { for (let y = g; y < ROWS; y++) set(x, y, GROUND); };
   const star = (tx, ty) => { if (ty >= 0) L.stars.push({ x: tx * T + 8, y: ty * T + 8, got: false }); };
@@ -224,7 +250,7 @@ function generateLevel(seed, kinds, level = 1) {
     L.enemies.push({ kind: k, x: tx * T + (T - m.w) / 2, y: g * T - m.h, w: m.w, h: m.h, vx: 0, vy: 0,
       dir: -1, state: 'walk', t: ri(0, 200), active: false, onGround: false });
   };
-  const decor = (tx, g) => { if (chance(0.32)) L.decor.push({ x: tx * T, y: g * T, v: ri(0, 99), type: pick(['bush', 'flower', 'flower', 'tree', 'grass', 'grass', 'rock', 'mushroom', 'fence', 'tree2']) }); };
+  const decor = (tx, g) => { if (chance(0.32)) L.decor.push({ x: tx * T, y: g * T, v: ri(0, 99), type: pick(BI.decor) }); };
 
   function flat(x, g, d, n, o = {}) {
     n = n || ri(6, 11);
@@ -357,11 +383,17 @@ function generateLevel(seed, kinds, level = 1) {
 const TILES = {};
 function mk(w, h, fn) { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d')); return c; }
 function buildTiles() {
-  const dirt = (g) => { g.fillStyle = '#a8662f'; g.fillRect(0, 0, 16, 16); g.fillStyle = '#8a4f22';
-    [[2, 3], [9, 6], [5, 11], [12, 13], [13, 2], [1, 14]].forEach(([a, b]) => g.fillRect(a, b, 2, 2)); g.fillStyle = '#c27c3d'; g.fillRect(6, 1, 2, 1); g.fillRect(11, 9, 2, 1); };
-  TILES.dirt = mk(16, 16, dirt);
-  TILES.grass = mk(16, 16, g => { dirt(g); g.fillStyle = '#5cc43f'; g.fillRect(0, 0, 16, 5);
-    g.fillStyle = '#3d9a2b'; for (let i = 0; i < 16; i += 3) g.fillRect(i, 5, 2, 1 + (i % 2)); g.fillStyle = '#8be06a'; g.fillRect(0, 0, 16, 1); g.fillRect(3, 1, 2, 1); g.fillRect(10, 1, 3, 1); });
+  for (const id of BIOME_IDS) {
+    const B = BIOMES[id], [d0, d1, d2] = B.dirt, [t0, t1, t2] = B.top;
+    const dirt = (g) => { g.fillStyle = d0; g.fillRect(0, 0, 16, 16); g.fillStyle = d1;
+      [[2, 3], [9, 6], [5, 11], [12, 13], [13, 2], [1, 14]].forEach(([a, b]) => g.fillRect(a, b, 2, 2)); g.fillStyle = d2; g.fillRect(6, 1, 2, 1); g.fillRect(11, 9, 2, 1);
+      if (B.sprinkles) [['#7ec8ff', 3, 7], ['#ffd23f', 10, 3], ['#8be06a', 7, 13], ['#fff', 13, 9]].forEach(([c, a, b]) => { g.fillStyle = c; g.fillRect(a, b, 2, 1); }); };
+    TILES['dirt_' + id] = mk(16, 16, dirt);
+    TILES['grass_' + id] = mk(16, 16, g => { dirt(g); g.fillStyle = t0; g.fillRect(0, 0, 16, 5);
+      g.fillStyle = t1; for (let i = 0; i < 16; i += 3) g.fillRect(i, 5, 2, 1 + (i % 2));
+      if (B.sprinkles) { g.fillStyle = t0; g.fillRect(2, 5, 3, 3); g.fillRect(10, 5, 2, 4); } // dripping icing
+      g.fillStyle = t2; g.fillRect(0, 0, 16, 1); g.fillRect(3, 1, 2, 1); g.fillRect(10, 1, 3, 1); });
+  }
   TILES.brick = mk(16, 16, g => { g.fillStyle = '#c4532f'; g.fillRect(0, 0, 16, 16); g.fillStyle = '#7a2c16';
     g.fillRect(0, 7, 16, 1); g.fillRect(0, 15, 16, 1); g.fillRect(7, 0, 1, 7); g.fillRect(3, 8, 1, 7); g.fillRect(11, 8, 1, 7);
     g.fillStyle = '#e67a4f'; g.fillRect(0, 0, 7, 1); g.fillRect(8, 0, 8, 1); g.fillRect(0, 8, 3, 1); g.fillRect(4, 8, 7, 1); });
@@ -393,7 +425,7 @@ function newGame(seed, run) {
   const hero = HEROES.find(h => h.id === settings.hero) || HEROES[0];
   const kinds = Object.keys(MINIONS).filter(k => settings.enabled[k]);
   seed = seed == null ? (Math.random() * 1e9) | 0 : seed;
-  const L = generateLevel(seed, kinds, run.level);
+  const L = generateLevel(seed, kinds, run.level, run.prevBiome);
   G = { L, seed, hero, run, stars: 0, squashed: 0, lives: run.lives, frame: 0, time: 0,
     cam: 0, parts: [], pops: [], texts: [], bumps: [], projs: [], boss: null, trophy: null,
     arena: false, bossDone: false, banner: 0, msg: null, shake: 0, nextLifeAt: (Math.floor(run.stars / 50) + 1) * 50,
@@ -820,10 +852,10 @@ function updateFx() {
 // ---------------------------------------------------------------- drawing
 const CLOUDS = Array.from({ length: 8 }, (_, i) => ({ x: i * 137 + (i * 53 % 40), y: 20 + (i * 37 % 70), s: 0.7 + (i % 3) * 0.25 }));
 const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-function drawSky(cam, dusk) {
+function drawSky(cam, dusk, B = biome()) {
   const g = ctx.createLinearGradient(0, 0, 0, VH);
   if (dusk) { g.addColorStop(0, '#2b2050'); g.addColorStop(0.6, '#7a4a8a'); g.addColorStop(1, '#e88a8a'); }
-  else { g.addColorStop(0, '#4fa8f0'); g.addColorStop(0.7, '#a8dcff'); g.addColorStop(1, '#e6f6ff'); }
+  else { g.addColorStop(0, B.sky[0]); g.addColorStop(0.7, B.sky[1]); g.addColorStop(1, B.sky[2]); }
   ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
   const fr = G ? G.frame : 0;
   if (dusk) { // twinkling stars and a moon
@@ -836,15 +868,16 @@ function drawSky(cam, dusk) {
     ctx.save(); ctx.translate(sx, sy); ctx.rotate(fr * 0.004); ctx.fillStyle = 'rgba(255,240,150,.35)';
     for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.beginPath(); ctx.moveTo(-3, 18); ctx.lineTo(3, 18); ctx.lineTo(0, 34); ctx.fill(); }
     ctx.restore();
-    ctx.fillStyle = '#fff3a0'; ctx.beginPath(); ctx.arc(sx, sy, 17, 0, 7); ctx.fill(); ctx.fillStyle = '#ffe066'; ctx.beginPath(); ctx.arc(sx, sy, 13, 0, 7); ctx.fill();
+    ctx.fillStyle = B.sun; ctx.beginPath(); ctx.arc(sx, sy, 17, 0, 7); ctx.fill(); ctx.fillStyle = '#ffe066'; ctx.beginPath(); ctx.arc(sx, sy, 13, 0, 7); ctx.fill();
   }
   if (dusk) { drawCastle(cam); return; }
   // far mountains with snow caps
   const mpar = 0.08, mw = 110, off = cam * mpar;
   for (let i = Math.floor(off / mw) - 1; i < Math.floor((off + VW) / mw) + 2; i++) {
     const cx = i * mw - off + hash(i) * 40, h = 60 + hash(i + 9) * 55, base = 185;
-    ctx.fillStyle = dusk ? '#4a3a6e' : '#8fa8d8'; ctx.beginPath(); ctx.moveTo(cx - 80, base); ctx.lineTo(cx, base - h); ctx.lineTo(cx + 80, base); ctx.fill();
-    ctx.fillStyle = dusk ? '#7d6aa0' : '#f4f8ff'; ctx.beginPath(); ctx.moveTo(cx - 18, base - h + 18 * h / 80); ctx.lineTo(cx, base - h); ctx.lineTo(cx + 18, base - h + 18 * h / 80);
+    ctx.fillStyle = B.far; ctx.beginPath(); ctx.moveTo(cx - 80, base); ctx.lineTo(cx, base - h); ctx.lineTo(cx + 80, base); ctx.fill();
+    if (!B.cap) continue;
+    ctx.fillStyle = B.cap; ctx.beginPath(); ctx.moveTo(cx - 18, base - h + 18 * h / 80); ctx.lineTo(cx, base - h); ctx.lineTo(cx + 18, base - h + 18 * h / 80);
     ctx.lineTo(cx + 8, base - h + 22); ctx.lineTo(cx, base - h + 16); ctx.lineTo(cx - 8, base - h + 24); ctx.fill();
   }
   // background clouds (soft, no outline, so the stand-on clouds look different)
@@ -865,16 +898,34 @@ function drawSky(cam, dusk) {
     for (let x = 0; x <= VW + 8; x += 8) { const wx = x + cam * par; ctx.lineTo(x, base - amp * (0.6 * Math.sin(wx * f) + 0.4 * Math.sin(wx * f * 2.3 + 1))); }
     ctx.lineTo(VW, VH); ctx.fill();
   };
-  hill(0.2, 178, 34, dusk ? '#5d4580' : '#a6dc8e', 0.008);
+  hill(0.2, 178, 34, B.hill1, 0.008);
   // a few far trees on the back hills
   const tpar = 0.3, tw = 26, toff = cam * tpar;
   for (let i = Math.floor(toff / tw) - 1; i < Math.floor((toff + VW) / tw) + 2; i++) {
     if (hash(i + 3) < 0.45) continue;
     const x = i * tw - toff, y = 196 - 26 * (0.6 * Math.sin((x + cam * 0.45) * 0.013) + 0.4 * Math.sin((x + cam * 0.45) * 0.03 + 1)) - 6, r = 7 + hash(i) * 6;
-    ctx.fillStyle = dusk ? '#3d2c5a' : '#4f9e46'; ctx.fillRect(x - 1, y - 2, 3, 10);
-    ctx.beginPath(); ctx.arc(x, y - r, r, 0, 7); ctx.fill();
+    drawFarTree(B, x, y, r, i);
   }
-  hill(0.45, 210, 26, dusk ? '#4e3a6e' : '#6cc456', 0.013);
+  hill(0.45, 210, 26, B.hill2, 0.013);
+  if (B.weather === 'snow') { // gentle falling snow
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    for (let i = 0; i < 46; i++) { const x = ((hash(i) * 997 + Math.sin(fr * 0.02 + i) * 12 - cam * 0.5) % VW + VW) % VW, y = (hash(i + 7) * VH + fr * (0.3 + hash(i + 3) * 0.5)) % VH;
+      ctx.fillRect(x, y, i % 3 ? 2 : 3, i % 3 ? 2 : 3); }
+  }
+}
+function drawFarTree(B, x, y, r, i) {
+  ctx.fillStyle = B.farTree;
+  switch (B.farShape) {
+    case 'cactus': ctx.fillRect(x - 2, y - r * 2, 4, r * 2 + 8); ctx.fillRect(x - 7, y - r, 3, 6); ctx.fillRect(x - 7, y - r + 4, 6, 3); ctx.fillRect(x + 4, y - r * 1.5, 3, 6); ctx.fillRect(x + 1, y - r * 1.5 + 4, 6, 3); break;
+    case 'pine': ctx.beginPath(); ctx.moveTo(x - r, y + 6); ctx.lineTo(x, y - r * 2.2); ctx.lineTo(x + r, y + 6); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x - r * 0.35, y - r * 1.4); ctx.lineTo(x, y - r * 2.2); ctx.lineTo(x + r * 0.35, y - r * 1.4); ctx.fill(); break;
+    case 'lolly': ctx.fillStyle = '#fff'; ctx.fillRect(x - 1, y - r, 2, r + 8);
+      ctx.fillStyle = ['#ff6fa8', '#7ec8ff', '#ffd23f', '#8be06a'][i & 3]; ctx.beginPath(); ctx.arc(x, y - r - 4, r * 0.8, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y - r - 4, r * 0.4, 0, 5); ctx.stroke(); break;
+    case 'palm': ctx.fillStyle = '#7a5a32'; ctx.fillRect(x - 1, y - r * 2, 3, r * 2 + 8); ctx.fillStyle = B.farTree;
+      for (const a of [-2.6, -2, -1.1, -0.5]) { ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * r * 0.7, y - r * 2 + Math.sin(a) * r * 0.3 + 3, r * 0.8, 3, a + Math.PI / 2 + (a < -1.5 ? 0.9 : -0.9), 0, 7); ctx.fill(); } break;
+    default: ctx.fillRect(x - 1, y - 2, 3, 10); ctx.beginPath(); ctx.arc(x, y - r, r, 0, 7); ctx.fill();
+  }
 }
 // boss arena backdrop: a big castle
 function drawCastle(cam) {
@@ -926,10 +977,11 @@ function drawCastle(cam) {
     ctx.fillStyle = '#ffe066'; ctx.beginPath(); ctx.ellipse(tx, ty - 4, 2, 4, 0, 0, 7); ctx.fill(); }
 }
 function drawDecor(d) {
-  const x = d.x, y = d.y;
-  if (d.type === 'bush') { ctx.fillStyle = '#3d9a2b'; ctx.beginPath(); ctx.arc(x + 6, y - 6, 7, 0, 7); ctx.arc(x + 14, y - 9, 9, 0, 7); ctx.arc(x + 22, y - 6, 7, 0, 7); ctx.fill();
-    ctx.fillStyle = '#5cc43f'; ctx.beginPath(); ctx.arc(x + 12, y - 12, 4, 0, 7); ctx.fill(); }
-  else if (d.type === 'flower') { ctx.fillStyle = '#3d9a2b'; ctx.fillRect(x + 7, y - 9, 2, 9); ctx.fillStyle = ['#ff6fa8', '#ffd23f', '#ffffff'][x % 3];
+  const x = d.x, y = d.y, B = biome(), [l0, l1, l2] = B.leaf;
+  if (drawBiomeDecor(d, x, y, B)) return;
+  if (d.type === 'bush') { ctx.fillStyle = l0; ctx.beginPath(); ctx.arc(x + 6, y - 6, 7, 0, 7); ctx.arc(x + 14, y - 9, 9, 0, 7); ctx.arc(x + 22, y - 6, 7, 0, 7); ctx.fill();
+    ctx.fillStyle = l1; ctx.beginPath(); ctx.arc(x + 12, y - 12, 4, 0, 7); ctx.fill(); }
+  else if (d.type === 'flower') { ctx.fillStyle = l0; ctx.fillRect(x + 7, y - 9, 2, 9); ctx.fillStyle = ['#ff6fa8', '#ffd23f', '#ffffff'][x % 3];
     ctx.fillRect(x + 5, y - 13, 6, 4); ctx.fillRect(x + 6, y - 14, 4, 6); ctx.fillStyle = '#e8483b'; ctx.fillRect(x + 7, y - 12, 2, 2); }
   else if (d.type === 'tree') { ctx.fillStyle = '#7a4a22'; ctx.fillRect(x + 6, y - 22, 5, 22); ctx.fillStyle = '#2f8a3a';
     ctx.beginPath(); ctx.arc(x + 8, y - 30, 12, 0, 7); ctx.arc(x + 1, y - 22, 8, 0, 7); ctx.arc(x + 16, y - 22, 8, 0, 7); ctx.fill();
@@ -940,7 +992,38 @@ function drawDecor(d) {
   else if (d.type === 'fence') { ctx.fillStyle = '#c99a5b'; for (const fx of [1, 8, 15]) ctx.fillRect(x + fx, y - 12, 3, 12); ctx.fillRect(x, y - 10, 18, 2); ctx.fillRect(x, y - 5, 18, 2); }
   else if (d.type === 'tree2') { ctx.fillStyle = '#7a4a22'; ctx.fillRect(x + 7, y - 14, 3, 14); ctx.fillStyle = '#2f7a3a';
     ctx.beginPath(); ctx.moveTo(x - 2, y - 10); ctx.lineTo(x + 8.5, y - 40); ctx.lineTo(x + 19, y - 10); ctx.fill(); ctx.fillStyle = '#3f9a4a'; ctx.beginPath(); ctx.moveTo(x + 1, y - 22); ctx.lineTo(x + 8.5, y - 44); ctx.lineTo(x + 16, y - 22); ctx.fill(); }
-  else { ctx.fillStyle = '#3d9a2b'; ctx.fillRect(x + 2, y - 4, 1, 4); ctx.fillRect(x + 5, y - 6, 1, 6); ctx.fillRect(x + 8, y - 3, 1, 3); }
+  else { ctx.fillStyle = l0; ctx.fillRect(x + 2, y - 4, 1, 4); ctx.fillRect(x + 5, y - 6, 1, 6); ctx.fillRect(x + 8, y - 3, 1, 3); }
+}
+// decorations that only appear in some worlds; returns true if it drew something
+function drawBiomeDecor(d, x, y, B) {
+  const c = ctx, [l0, l1, l2] = B.leaf;
+  switch (d.type) {
+    case 'cactus': c.fillStyle = l2; c.fillRect(x + 5, y - 26, 7, 26); c.fillRect(x - 1, y - 18, 4, 9); c.fillRect(x - 1, y - 11, 7, 4); c.fillRect(x + 14, y - 22, 4, 9); c.fillRect(x + 11, y - 15, 7, 4);
+      c.fillStyle = l1; c.fillRect(x + 6, y - 25, 2, 23); c.fillStyle = '#ff6fa8'; c.fillRect(x + 7, y - 29, 3, 3); return true;
+    case 'cactus2': c.fillStyle = l0; c.beginPath(); c.ellipse(x + 8, y - 7, 7, 8, 0, 0, 7); c.fill(); c.fillStyle = '#ffd23f'; c.fillRect(x + 7, y - 16, 3, 3);
+      c.fillStyle = l1; c.fillRect(x + 5, y - 12, 1, 8); c.fillRect(x + 10, y - 12, 1, 8); return true;
+    case 'drygrass': c.fillStyle = '#c99a4b'; c.fillRect(x + 2, y - 6, 1, 6); c.fillRect(x + 5, y - 9, 1, 9); c.fillRect(x + 8, y - 5, 1, 5); c.fillRect(x + 11, y - 7, 1, 7); return true;
+    case 'palm': c.fillStyle = '#8a6438'; for (let i = 0; i < 6; i++) c.fillRect(x + 7 + Math.round(Math.sin(i * 0.5) * 2), y - 6 - i * 6, 4, 7);
+      c.fillStyle = l0; for (const [dx, dy, w] of [[-10, -2, 12], [8, -2, 12], [-7, -6, 9], [6, -7, 9]]) { c.beginPath(); c.ellipse(x + 9 + dx, y - 38 + dy, w, 4, dx < 0 ? 0.4 : -0.4, 0, 7); c.fill(); }
+      c.fillStyle = '#7a4a22'; c.beginPath(); c.arc(x + 7, y - 36, 2.5, 0, 7); c.arc(x + 12, y - 35, 2.5, 0, 7); c.fill(); return true;
+    case 'fern': c.fillStyle = l1; for (const a of [-1.2, -0.6, 0, 0.6, 1.2]) { c.beginPath(); c.ellipse(x + 8 + Math.sin(a) * 6, y - 7 - Math.cos(a) * 4, 3, 8, a, 0, 7); c.fill(); } return true;
+    case 'pine': c.fillStyle = '#6a4a2a'; c.fillRect(x + 7, y - 10, 3, 10); c.fillStyle = l2;
+      for (const [w, ty, by] of [[11, -40, -8], [9, -46, -20]]) { c.beginPath(); c.moveTo(x + 8.5 - w, y + by); c.lineTo(x + 8.5, y + ty); c.lineTo(x + 8.5 + w, y + by); c.fill(); }
+      c.fillStyle = '#fff'; c.beginPath(); c.moveTo(x + 4, y - 36); c.lineTo(x + 8.5, y - 46); c.lineTo(x + 13, y - 36); c.fill(); c.fillRect(x - 1, y - 10, 19, 2); return true;
+    case 'snowman': c.fillStyle = '#fff'; c.beginPath(); c.arc(x + 8, y - 7, 7, 0, 7); c.arc(x + 8, y - 18, 5, 0, 7); c.fill();
+      c.fillStyle = '#2b2540'; c.fillRect(x + 6, y - 20, 1, 1); c.fillRect(x + 9, y - 20, 1, 1); c.fillRect(x + 8, y - 9, 1, 1); c.fillRect(x + 8, y - 6, 1, 1);
+      c.fillStyle = '#ff9a3c'; c.fillRect(x + 8, y - 18, 4, 1); c.fillStyle = '#e8483b'; c.fillRect(x + 4, y - 14, 9, 2); c.fillRect(x + 4, y - 14, 2, 5); return true;
+    case 'snowbush': c.fillStyle = l0; c.beginPath(); c.arc(x + 6, y - 5, 6, 0, 7); c.arc(x + 13, y - 7, 7, 0, 7); c.fill();
+      c.fillStyle = '#fff'; c.beginPath(); c.ellipse(x + 10, y - 11, 8, 3, 0, 0, 7); c.fill(); return true;
+    case 'lolly': { const col = ['#ff6fa8', '#7ec8ff', '#ffd23f', '#8be06a'][d.v & 3];
+      c.fillStyle = '#fff'; c.fillRect(x + 7, y - 20, 2, 20); c.fillStyle = col; c.beginPath(); c.arc(x + 8, y - 26, 8, 0, 7); c.fill();
+      c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.arc(x + 8, y - 26, 4, 0.5, 5.5); c.stroke(); return true; }
+    case 'cane': c.lineWidth = 4; c.lineCap = 'butt'; c.strokeStyle = '#fff'; c.beginPath(); c.moveTo(x + 10, y); c.lineTo(x + 10, y - 20); c.arc(x + 6, y - 20, 4, 0, Math.PI, true); c.stroke();
+      c.fillStyle = '#e8483b'; for (let i = 0; i < 4; i++) c.fillRect(x + 8, y - 4 - i * 5, 4, 2); c.fillRect(x + 1, y - 21, 3, 2); return true;
+    case 'gumdrop': c.fillStyle = ['#ff6fa8', '#8be06a', '#ffd23f', '#b48cff'][d.v & 3]; c.beginPath(); c.ellipse(x + 8, y, 7, 9, 0, Math.PI, 0); c.fill();
+      c.fillStyle = 'rgba(255,255,255,.7)'; c.fillRect(x + 5, y - 6, 2, 2); c.fillRect(x + 9, y - 4, 1, 1); return true;
+  }
+  return false;
 }
 function drawStar(x, y, r, spin, alpha = 1, glow = false) {
   ctx.save(); ctx.globalAlpha = alpha; ctx.translate(x, y);
@@ -991,7 +1074,7 @@ function render() {
     const t = L.grid[ty * L.stride + tx]; if (!t) continue;
     let img;
     switch (t) {
-      case GROUND: img = tileAt(tx, ty - 1) === GROUND ? TILES.dirt : TILES.grass; break;
+      case GROUND: img = TILES[(tileAt(tx, ty - 1) === GROUND ? 'dirt_' : 'grass_') + L.biome]; break;
       case BRICK: img = TILES.brick; break;
       case SBLOCK: img = TILES['sblock' + ((G.frame >> 4) % 2)]; break;
       case USED: img = TILES.used; break;
@@ -1137,7 +1220,10 @@ function drawHUD() {
     if (o.phase !== 'board') text('gogogo!', VW / 2, 96, { size: 14, align: 'center', color: '#fff', font: '"Comic Sans MS", cursive' });
   }
   if (G.msg) text(G.msg.text, VW / 2, 60, { size: 13, align: 'center', color: '#8be06a' });
-  if (G.time < 240 && !G.arena) text(G.run.level > 1 ? 'Level ' + G.run.level + ' - here we go!' : 'Collect the stars and reach the end!', VW / 2, 82, { size: 10, align: 'center' });
+  if (G.time < 240 && !G.arena) {
+    text('Welcome to ' + biome().name + '!', VW / 2, 70, { size: 15, align: 'center', color: '#ffd23f' });
+    text(G.run.level > 1 ? 'Level ' + G.run.level + ' - here we go!' : 'Collect the stars and reach the end!', VW / 2, 90, { size: 10, align: 'center' });
+  }
 }
 
 // ---------------------------------------------------------------- shared story props (pod cars, gum shooter)
@@ -1379,7 +1465,7 @@ function frame(ts) {
   render();
 }
 function drawIdle(ts) { // attract backdrop behind the menu
-  drawSky(ts * 0.03, false);
+  drawSky(ts * 0.03, false, BIOMES.meadow);
   ctx.fillStyle = '#5cc43f'; ctx.fillRect(0, 13 * T, VW, VH);
 }
 // exposed for automated testing
@@ -1448,7 +1534,7 @@ function showGameOver() {
 }
 function showWin() {
   saveBest(G.run.level, totalStars());
-  const next = { level: G.run.level + 1, stars: totalStars(), lives: G.lives, squashed: G.run.squashed + G.squashed };
+  const next = { level: G.run.level + 1, stars: totalStars(), lives: G.lives, squashed: G.run.squashed + G.squashed, prevBiome: G.L.biome };
   showPanel('Level ' + G.run.level + ' complete!', `<div>${BOSSES[G.L.bossKind].name} is beaten!</div>` + stats(true),
     [['Next level', () => startGame(null, next)], ['Menu', showMenu, 'secondary']]);
 }
