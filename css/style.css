@@ -13,7 +13,7 @@ html, body {
 }
 .hidden { display: none !important; }
 
-.menu-inner { width: min(760px, 96vw); max-height: 100%; padding: 12px 10px 20px; text-align: center; margin: auto; }
+.menu-inner { width: min(760px, 96vw); padding: 12px 10px 20px; text-align: center; margin: auto; }
 .logo {
   font-size: clamp(30px, 7vw, 56px); margin: 6px 0 4px; letter-spacing: 1px;
   color: #ffd23f; text-shadow: 3px 3px 0 #e8483b, 6px 6px 0 #2b2540; transform: rotate(-2deg);

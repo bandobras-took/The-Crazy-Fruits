@@ -58,7 +58,7 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 8; // bump when sprites change so browsers fetch the new files
+const ASSET_V = 9; // bump when sprites change so browsers fetch the new files
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -1385,7 +1385,7 @@ function fitMenu() {
   const menu = $('#menu'), inner = menu.querySelector('.menu-inner');
   if (menu.classList.contains('hidden')) return;
   inner.style.transform = ''; inner.style.marginBottom = '';
-  const h = inner.offsetHeight, w = inner.offsetWidth;
+  const h = Math.max(inner.offsetHeight, inner.scrollHeight), w = Math.max(inner.offsetWidth, inner.scrollWidth);
   const s = Math.min(1, (menu.clientHeight - 6) / h, (menu.clientWidth - 6) / w);
   if (s < 1) {
     inner.style.transformOrigin = 'top center';
