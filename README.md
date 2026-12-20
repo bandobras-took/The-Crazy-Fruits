@@ -8,12 +8,23 @@
 
 [![Game version](https://img.shields.io/github/v/release/bandobras-took/The-Crazy-Fruits?label=game%20version&color=ff8fc0&style=for-the-badge)](https://github.com/bandobras-took/The-Crazy-Fruits/releases/latest)
 
-Works in any modern browser on a PC, phone or tablet. There's nothing to install.
-Tap **⛶ Full screen** for the biggest view. On an iPhone, add it to your Home Screen to play full screen.
+Play straight away in any modern browser on a PC, phone or tablet, or install it like an app 👇
 
 <img src="docs/img/gameplay.png" alt="Running through a level collecting stars" width="720">
 
 </div>
+
+## 📲 Install it like an app
+
+Once it's installed, the game opens from its own icon, plays full screen and **works with no internet**. When you're online it always gets the newest version by itself.
+
+| Device | How to install |
+|---|---|
+| 🤖 **Android phone or tablet** (Chrome) | Open the [game](https://bandobras-took.github.io/The-Crazy-Fruits/) and tap **📲 Install the game** on the start screen. Or use Chrome's ⋮ menu → **Install app** / **Add to Home screen**. |
+| 🍎 **iPhone or iPad** (Safari) | Tap **📲 Install the game** for the steps, or do it yourself: tap **Share ⬆️** → **Add to Home Screen** → **Add**. Then open **Crazy Fruits** from your home screen. |
+| 💻 **Windows, Mac or Chromebook** (Chrome or Edge) | Click **📲 Install** on the menu, or the install icon ⊕ at the right of the address bar. |
+
+Just want to play? Tap **⛶ Full screen** on the menu for the biggest view, with nothing installed.
 
 ---
 
@@ -120,7 +131,7 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 ## 🛠 For grown-ups
 
 - It's plain **HTML, CSS and JavaScript** with no build step and no libraries, hosted on **GitHub Pages** straight from the `main` branch.
-- `index.html` is the page, and `manifest.webmanifest` plus `icons/` let it be added to a phone's Home Screen. `css/style.css` holds the menus and touch buttons. `js/game.js` is the whole game: levels, physics, baddies, bosses, story and sound.
+- `index.html` is the page. `manifest.webmanifest`, `icons/` and the service worker `sw.js` make it installable and playable offline (network first, so online players always get the newest version). `css/style.css` holds the menus and touch buttons. `js/game.js` is the whole game: levels, physics, baddies, bosses, story and sound.
 - `assets/` has Elena's sprite sheets (24×32 frames for heroes and baddies, 32×48 for bosses).
 - `docs/img/` has the pictures in this README.
 - **Versions:** bump `GAME_VERSION` in `js/game.js`. When it reaches `main`, the *Release game version* workflow tags it and publishes a GitHub Release, which updates the badge.
