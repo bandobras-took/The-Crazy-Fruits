@@ -127,3 +127,5 @@ body:not(.touch) .touch-help { display: none; }
 }
 #menu { overflow: hidden; }
 #menu .menu-inner { margin: 0 auto; }
+.help.version { font-size: 10px; opacity: .6; margin: 2px 0 0; }
+@media (max-height: 520px) and (orientation: landscape) { .help.version { display: block; font-size: 9px; } }

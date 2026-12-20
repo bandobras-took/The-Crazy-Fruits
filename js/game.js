@@ -58,7 +58,8 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 13; // bump when sprites change so browsers fetch the new files
+const ASSET_V = 14; // bump when sprites change so browsers fetch the new files
+const GAME_VERSION = 'v14';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -1405,6 +1406,7 @@ function showMenu() {
   $('#menu').classList.remove('hidden'); $('#panel').classList.add('hidden'); $('#touch').classList.add('hidden');
   const best = getBest();
   $('#best').textContent = best.levels || best.stars ? `Best: ${best.levels} level${best.levels === 1 ? '' : 's'} completed, ${best.stars} stars` : '';
+  $('#version').textContent = 'Game version ' + GAME_VERSION;
   resize(); fitMenu();
 }
 function startGame(seed, run) {

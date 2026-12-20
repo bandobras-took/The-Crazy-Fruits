@@ -7,7 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#2b2540">
 <title>The Crazy Fruits</title>
-<link rel="stylesheet" href="css/style.css?v=13">
+<!-- always fetch the newest game files (GitHub Pages lets browsers cache for 10 minutes) -->
+<script>var TCF_T = Date.now(); document.write('<link rel="stylesheet" href="css/style.css?t=' + TCF_T + '">');</script>
 </head>
 <body>
 <div id="stage">
@@ -57,6 +58,7 @@
     <p class="help keys-help">Move: Arrow keys or A / D &nbsp;·&nbsp; Jump: Space, W, Up or Z &nbsp;·&nbsp; Pause: P or Esc</p>
     <p class="help touch-help">Use the arrows at the bottom left to move and the big button on the right to jump. Turn your phone sideways for the best view.</p>
     <p id="best" class="help"></p>
+    <p id="version" class="help version"></p>
   </div>
 </div>
 
@@ -78,6 +80,6 @@
 
 <div id="rotate" class="hidden">Turn your phone sideways for a bigger view</div>
 
-<script src="js/game.js?v=13"></script>
+<script>document.write('<script src="js/game.js?t=' + TCF_T + '"><\/script>');</script>
 </body>
 </html>

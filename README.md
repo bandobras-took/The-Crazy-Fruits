@@ -1,21 +1,111 @@
-# The Crazy Fruits
+<div align="center">
 
-A small browser platformer starring Elena's Crazy Fruits. It is plain HTML, CSS and JavaScript with no build step, so it runs straight from GitHub Pages.
+# 🍓🍉🍊🍐🫐 The Crazy Fruits 🍓🍉🍊🍐🫐
 
-**Play:** https://ajsquigley.github.io/The-Crazy-Fruits/
+**A jumpy, star-collecting platform adventure based on Elena's story and drawings.**
 
-## How to play
-- Pick a hero from Team Fruits or Team Kids and switch any baddies off you don't want.
-- Move with the arrow keys or A/D, jump with Space, W, Up or Z. Pause with P or Esc.
-- On a phone or tablet, use the on-screen arrows and the JUMP button (best sideways).
-- Jump on baddies to squash them (but not Spikey!), collect stars (50 stars = an extra life), and beat the boss at the end.
-- Every level is randomly generated, and the boss is picked at random.
+### [▶ Play it now](https://ajsquigley.github.io/The-Crazy-Fruits/)
 
-## Story
-The opening cutscene is Elena's story, told in her own words. It can be skipped, and replayed from the menu.
+Works in any modern browser on a PC, phone or tablet. There's nothing to install.
 
-## Files
-- `index.html`, `css/style.css`, `js/game.js` – the whole game
-- `assets/` – Elena's sprite sheets
+<img src="docs/img/gameplay.png" alt="Running through a level collecting stars" width="720">
 
-To run locally, serve the folder with any static server, for example `python -m http.server`, and open http://localhost:8000.
+</div>
+
+---
+
+## 📖 The story
+
+> *"We are the crazy Friuts. Ha Ha hehe"*
+
+The game opens with **Elena's own story**, told in her words and her spelling. The Crazy Fruits say hi, drive off in their pod cars ("gogogo!"), and fire the brand new gum shooter in their lab... and **owno!** It lands right on Lime's head.
+
+<p align="center">
+  <img src="docs/img/story-hello.png" alt="We are the crazy Friuts" width="420">
+  <img src="docs/img/story-sticky.png" alt="Sorry said strabery" width="420">
+</p>
+
+You can skip the story with the **Skip** button, or watch it again from the menu.
+
+---
+
+## 🦸 Pick your hero
+
+<table align="center">
+<tr><th>Team Fruits</th><th>Team Kids</th></tr>
+<tr>
+<td align="center"><img src="docs/img/team-fruits.png" alt="Strawberry, Watermelon, Orange, Pear and Blueberry" width="440"><br>Strawberry · Watermelon · Orange · Pear · Blueberry</td>
+<td align="center"><img src="docs/img/team-kids.png" alt="Albers, Lena-Loo, Amie and Z-Man" width="350"><br>Albers · Lena-Loo · Amie · Z-Man</td>
+</tr>
+</table>
+
+<p align="center"><img src="docs/img/menu.png" alt="The start menu" width="620"></p>
+
+---
+
+## 😈 The baddies
+
+<p align="center"><img src="docs/img/baddies.png" alt="Broccoli Brute, Bad Banana, Sticky Lime and Spikey" width="440"></p>
+
+| Baddie | What to do |
+|---|---|
+| 🥦 **Broccoli Brute** | Jump on it to squash it! |
+| 🍌 **Bad Banana** | Squash it, but watch out when it stops to laugh "HA" at you |
+| 🟢 **Sticky Lime** | Spiky! **Can't be squashed.** Jump over it |
+| ✴️ **Spikey** | Spiky! **Can't be squashed.** Jump over it |
+
+You can switch any baddie type **off** on the start menu. There are never more than 2 spiky baddies in a level.
+
+---
+
+## 🏰 Boss battle
+
+Every level ends at a castle, where one of two bosses is waiting (picked at random):
+
+<p align="center"><img src="docs/img/bosses.png" alt="Captain Cackle and The Mauve Wizard" width="300"></p>
+
+- **Captain Cackle** throws "HA!" shouts along the ground. Jump over them!
+- **The Mauve Wizard** fires magic sparks at you.
+
+Beat them by **jumping on their head**, or by **jumping on the lever of the gum shooter** from Elena's story. That launches a big blob of gum that splats right on the boss! 🍬
+
+<p align="center"><img src="docs/img/boss-gum.png" alt="Firing the gum shooter at The Mauve Wizard" width="620"></p>
+
+When the boss is beaten, grab the big star. Then the pod cars roll in, you hop into the empty one, and everyone drives off to the next level. **gogogo!**
+
+<p align="center"><img src="docs/img/drive-off.png" alt="Driving off in the pod cars" width="620"></p>
+
+---
+
+## ⭐ How to play
+
+| | PC | Phone / tablet |
+|---|---|---|
+| Move | ← → arrow keys, or A / D | ◀ ▶ buttons, bottom left |
+| Jump | Space, W, ↑ or Z | **JUMP** button, bottom right |
+| Pause | P or Esc | ❚❚ button, top right |
+
+- **Collect stars ⭐** from the air and from star blocks (bump them from underneath). Every **50 stars** gives you an extra life.
+- You have **3 hearts** and **3 lives**. Falling down a hole loses a life.
+- **4 checkpoints** in every level (at ¼, ½, ¾ and just before the boss) mean you never go back far.
+- **Every level is randomly made.** It has pits, stairs, tree stumps, floating clouds, platforms that slide and lifts that go up. Each level is a little harder than the last.
+- The game keeps count of **levels completed** and **total stars**, and remembers your best.
+- Turn your phone sideways for the best view.
+
+---
+
+## 🛠 For grown-ups
+
+- It's plain **HTML, CSS and JavaScript** with no build step and no libraries, hosted on **GitHub Pages** straight from the `main` branch.
+- `index.html` is the page. `css/style.css` holds the menus and touch buttons. `js/game.js` is the whole game: levels, physics, baddies, bosses, story and sound.
+- `assets/` has Elena's sprite sheets (24×32 frames for heroes and baddies, 32×48 for bosses).
+- `docs/img/` has the pictures in this README.
+- To play it on your own computer, run `python -m http.server` in this folder and open <http://localhost:8000>.
+
+<div align="center">
+
+---
+
+*Story and characters by **Elena** 💖*
+
+</div>
