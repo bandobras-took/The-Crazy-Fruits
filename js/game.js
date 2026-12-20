@@ -1506,37 +1506,55 @@ function startGame(seed, run) {
 }
 function pauseGame() {
   state = 'paused';
-  showPanel('Paused', `<div>Level ${G.run.level} &nbsp;·&nbsp; Stars: ${totalStars()} &nbsp;·&nbsp; Lives: ${G.lives}</div>`, [
-    ['Keep playing', resumeGame], ['Restart this level', () => startGame(G.seed, G.run), 'secondary'],
-    [Sound.muted ? 'Sound: off' : 'Sound: on', toggleMute, 'secondary'], ['Quit to menu', showMenu, 'secondary']]);
+  showPanel('Paused', `<div class="chips"><span class="chip c-blue">🏁 Level ${G.run.level}</span><span class="chip c-yellow">⭐ ${totalStars()}</span><span class="chip c-pink">❤️ ${G.lives} ${G.lives === 1 ? 'life' : 'lives'}</span></div>`, [
+    ['▶ Keep playing', resumeGame], ['🔄 Start this level again', () => startGame(G.seed, G.run), 'secondary'],
+    [Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleMute, 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'pause', emoji: '😴' });
 }
 function resumeGame() { $('#panel').classList.add('hidden'); state = 'play'; for (const k in keys) keys[k] = false; syncInput(); }
 function toggleMute() { Sound.muted = !Sound.muted; settings.muted = Sound.muted; saveSettings(); updateMuteLabels(); if (state === 'paused') pauseGame(); }
-function updateMuteLabels() { $('#mute-menu').textContent = Sound.muted ? 'Sound: off' : 'Sound: on'; }
-function showPanel(title, body, buttons) {
+function updateMuteLabels() { $('#mute-menu').textContent = Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on'; }
+function heroPic(id, scale = 3) {
+  const c = document.createElement('canvas'), fw = 24, fh = 32; c.width = fw * scale; c.height = fh * scale; c.className = 'panel-hero';
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = false; if (IMG[id]) g.drawImage(IMG[id], 0, 0, fw, fh, 0, 0, fw * scale, fh * scale); return c;
+}
+function showPanel(title, body, buttons, opt = {}) {
+  const inner = $('#panel .panel-inner');
+  inner.className = 'panel-inner ' + (opt.kind || '');
+  inner.style.animation = 'none'; void inner.offsetWidth; inner.style.animation = '';
   $('#panel-title').textContent = title; $('#panel-body').innerHTML = body;
+  const top = $('#panel-top'); top.innerHTML = '';
+  if (opt.emoji) { const e = document.createElement('span'); e.className = 'panel-emoji'; e.textContent = opt.emoji; top.appendChild(e); }
+  if (G && G.hero) top.appendChild(heroPic(G.hero.id));
+  const fx = $('#confetti'); fx.innerHTML = '';
+  if (opt.kind === 'win') for (let i = 0; i < 40; i++) { const d = document.createElement('i');
+    d.style.left = Math.random() * 100 + '%'; d.style.background = ['#ffd23f', '#ff6fa8', '#8be06a', '#7ec8ff', '#b48cff'][i % 5];
+    d.style.animationDelay = (Math.random() * 1.2).toFixed(2) + 's'; d.style.animationDuration = (2 + Math.random() * 1.5).toFixed(2) + 's'; fx.appendChild(d); }
   const box = $('#panel-buttons'); box.innerHTML = '';
   for (const [label, fn, cls] of buttons) { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.addEventListener('click', fn); box.appendChild(b); }
   $('#panel').classList.remove('hidden');
   box.firstChild && box.firstChild.focus();
 }
 function stats(done) {
-  return `<div class="stat"><span>Levels completed</span><b>${G.run.level - (done ? 0 : 1)}</b></div>
-    <div class="stat"><span>Stars this level</span><b>${G.stars} / ${G.L.totalStars}</b></div>
-    <div class="stat"><span>Total stars</span><b>${totalStars()}</b></div>
-    <div class="stat"><span>Baddies squashed</span><b>${G.run.squashed + G.squashed}</b></div>
-    <div class="stat"><span>Time this level</span><b>${fmtTime(G.time)}</b></div>`;
+  const got = G.stars, all = G.L.totalStars, k = all ? got / all : 0;
+  const rating = done ? `<div class="rating">${[0.25, 0.5, 0.8].map(t => `<span class="${k >= t ? 'on' : ''}">★</span>`).join('')}</div>` : '';
+  return rating + `<div class="tiles">
+    <div class="tile c-yellow"><b>⭐ ${got} / ${all}</b><span>Stars grabbed</span></div>
+    <div class="tile c-pink"><b>💥 ${G.run.squashed + G.squashed}</b><span>Baddies bopped</span></div>
+    <div class="tile c-green"><b>🏆 ${G.run.level - (done ? 0 : 1)}</b><span>Levels done</span></div>
+    <div class="tile c-blue"><b>⏱️ ${fmtTime(G.time)}</b><span>Time</span></div>
+  </div><div class="total">Total stars so far: <b>${totalStars()}</b></div>`;
 }
 function showGameOver() {
   Music.stop(); saveBest(G.run.level - 1, totalStars());
   const retry = Object.assign({}, G.run, { lives: START_LIVES });
-  showPanel('Game over', stats(false), [['Try level ' + G.run.level + ' again', () => startGame(G.seed, retry)], ['New game', () => startGame()], ['Menu', showMenu, 'secondary']]);
+  showPanel('Oh no! Game over', `<div class="say">Don't give up, you can do it!</div>` + stats(false),
+    [['🔄 Try level ' + G.run.level + ' again', () => startGame(G.seed, retry)], ['✨ New game', () => startGame(), 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'over', emoji: '😵' });
 }
 function showWin() {
   saveBest(G.run.level, totalStars());
   const next = { level: G.run.level + 1, stars: totalStars(), lives: G.lives, squashed: G.run.squashed + G.squashed, prevBiome: G.L.biome };
-  showPanel('Level ' + G.run.level + ' complete!', `<div>${BOSSES[G.L.bossKind].name} is beaten!</div>` + stats(true),
-    [['Next level', () => startGame(null, next)], ['Menu', showMenu, 'secondary']]);
+  showPanel('Level ' + G.run.level + ' complete!', `<div class="say">Hooray! You beat ${BOSSES[G.L.bossKind].name}!</div>` + stats(true),
+    [['▶ Next level!', () => startGame(null, next)], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'win', emoji: '🎉' });
 }
 function buildMenu() {
   const mkThumb = (id, fw, fh, frame, scale) => { const c = document.createElement('canvas'); c.width = fw * scale; c.height = fh * scale;
