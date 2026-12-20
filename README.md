@@ -4,7 +4,7 @@
 
 **A jumpy, star-collecting platform adventure based on Elena's story and drawings.**
 
-### [▶ Play it now](https://ajsquigley.github.io/The-Crazy-Fruits/)
+### [▶ Play it now](https://bandobras-took.github.io/The-Crazy-Fruits/)
 
 Works in any modern browser on a PC, phone or tablet. There's nothing to install.
 
