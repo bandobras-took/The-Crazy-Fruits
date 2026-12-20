@@ -15,10 +15,10 @@ const HEROES = [
   { id: 'orange', name: 'Orange', team: 'fruits', h: 28 },
   { id: 'pear', name: 'Pear', team: 'fruits', h: 28 },
   { id: 'blueberry', name: 'Blueberry', team: 'fruits', h: 22 },
-  { id: 'girl_red_hair', name: 'Ruby', team: 'kids', h: 28 },
-  { id: 'girl_blonde', name: 'Goldie', team: 'kids', h: 28 },
-  { id: 'girl_blue_dress', name: 'Bluebell', team: 'kids', h: 28 },
-  { id: 'boy_ginger', name: 'Ginger', team: 'kids', h: 28 },
+  { id: 'girl_red_hair', name: 'Albers', team: 'kids', h: 28 },
+  { id: 'girl_blonde', name: 'Lena-Loo', team: 'kids', h: 28 },
+  { id: 'girl_blue_dress', name: 'Amie', team: 'kids', h: 28 },
+  { id: 'boy_ginger', name: 'Z-Man', team: 'kids', h: 28 },
 ];
 const MINIONS = {
   broccoli:   { name: 'Broccoli Brute', w: 16, h: 28, speed: 0.45, stomp: true, ledge: true },
@@ -826,6 +826,7 @@ function drawSky(cam, dusk) {
     ctx.restore();
     ctx.fillStyle = '#fff3a0'; ctx.beginPath(); ctx.arc(sx, sy, 17, 0, 7); ctx.fill(); ctx.fillStyle = '#ffe066'; ctx.beginPath(); ctx.arc(sx, sy, 13, 0, 7); ctx.fill();
   }
+  if (dusk) { drawCastle(cam); return; }
   // far mountains with snow caps
   const mpar = 0.08, mw = 110, off = cam * mpar;
   for (let i = Math.floor(off / mw) - 1; i < Math.floor((off + VW) / mw) + 2; i++) {
@@ -862,6 +863,55 @@ function drawSky(cam, dusk) {
     ctx.beginPath(); ctx.arc(x, y - r, r, 0, 7); ctx.fill();
   }
   hill(0.45, 210, 26, dusk ? '#4e3a6e' : '#6cc456', 0.013);
+}
+// boss arena backdrop: a big castle
+function drawCastle(cam) {
+  const fr = G ? G.frame : 0, off = Math.round(cam * 0.25) % 64;
+  const stone = '#4a3f6b', dark = '#352c52', light = '#5d5285', ground = 13 * T;
+  // distant hills
+  ctx.fillStyle = '#3d2f5c'; ctx.beginPath(); ctx.moveTo(0, VH);
+  for (let x = 0; x <= VW + 8; x += 8) ctx.lineTo(x, 170 - 18 * Math.sin((x + cam * 0.1) * 0.012));
+  ctx.lineTo(VW, VH); ctx.fill();
+  const cx = VW / 2 - (cam * 0.25) % 1 ;
+  // back towers
+  const tower = (x, w, top, roof) => {
+    ctx.fillStyle = stone; ctx.fillRect(x, top, w, ground - top);
+    ctx.fillStyle = dark; for (let y = top + 8; y < ground; y += 10) for (let bx = x + ((y / 10) % 2 ? 0 : 6); bx < x + w; bx += 12) ctx.fillRect(bx, y, 1, 10);
+    ctx.fillStyle = dark; for (let y = top + 8; y < ground; y += 10) ctx.fillRect(x, y, w, 1);
+    ctx.fillStyle = light; ctx.fillRect(x, top, 2, ground - top);
+    if (roof) { ctx.fillStyle = '#8a3a5c'; ctx.beginPath(); ctx.moveTo(x - 6, top); ctx.lineTo(x + w / 2, top - w * 0.9); ctx.lineTo(x + w + 6, top); ctx.fill();
+      ctx.fillStyle = '#2b2540'; ctx.fillRect(x + w / 2 - 1, top - w * 0.9 - 14, 2, 14);
+      const wave = Math.sin(fr * 0.12 + x) * 2; ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.moveTo(x + w / 2 + 1, top - w * 0.9 - 14); ctx.lineTo(x + w / 2 + 14, top - w * 0.9 - 10 + wave); ctx.lineTo(x + w / 2 + 1, top - w * 0.9 - 6); ctx.fill(); }
+    else { ctx.fillStyle = stone; for (let bx = x; bx < x + w; bx += 10) ctx.fillRect(bx, top - 7, 6, 7); }
+    // glowing windows
+    for (let y = top + 18; y < ground - 30; y += 34) { const wx = x + w / 2 - 4; const g = 0.75 + 0.25 * Math.sin(fr * 0.07 + x + y);
+      ctx.fillStyle = `rgba(255,200,90,${g})`; ctx.fillRect(wx, y, 8, 12); ctx.beginPath(); ctx.arc(wx + 4, y, 4, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = dark; ctx.fillRect(wx + 3.5, y - 3, 1, 15); }
+  };
+  // main wall
+  const wallTop = 120;
+  ctx.fillStyle = stone; ctx.fillRect(0, wallTop, VW, ground - wallTop);
+  ctx.fillStyle = dark;
+  for (let y = wallTop + 6; y < ground; y += 12) { ctx.fillRect(0, y, VW, 1); for (let bx = -off + ((y / 12) % 2 ? 0 : 12); bx < VW; bx += 24) ctx.fillRect(bx, y, 1, 12); }
+  for (let bx = -off; bx < VW; bx += 16) { ctx.fillStyle = stone; ctx.fillRect(bx, wallTop - 8, 10, 8); }
+  // towers spread across the view
+  const tw = [0.08, 0.36, 0.64, 0.92];
+  tw.forEach((k, i) => tower(Math.round(VW * k - 22), 44, i % 2 ? 60 : 78, true));
+  // big gate in the middle
+  const gx = VW / 2 - 34;
+  ctx.fillStyle = dark; ctx.fillRect(gx - 4, ground - 70, 76, 70); ctx.beginPath(); ctx.arc(gx + 34, ground - 70, 38, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#1d1830'; ctx.fillRect(gx, ground - 68, 68, 68); ctx.beginPath(); ctx.arc(gx + 34, ground - 68, 34, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#5d5873'; for (let bx = gx + 6; bx < gx + 66; bx += 10) ctx.fillRect(bx, ground - 96, 2, 96); for (let y = ground - 80; y < ground; y += 14) ctx.fillRect(gx, y, 68, 2);
+  // banners
+  for (const k of [0.22, 0.78]) { const bx = VW * k - 10, wave = Math.sin(fr * 0.08 + k * 10) * 1.5;
+    ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.moveTo(bx, wallTop + 10); ctx.lineTo(bx + 20, wallTop + 10); ctx.lineTo(bx + 20 + wave, wallTop + 56); ctx.lineTo(bx + 10, wallTop + 48); ctx.lineTo(bx + wave, wallTop + 56); ctx.fill();
+    ctx.save(); ctx.translate(bx + 10, wallTop + 28); TILES.starPath(ctx, 0, 0, 6, 2.6); ctx.fillStyle = '#ffd23f'; ctx.fill(); ctx.restore(); }
+  // torches
+  for (const k of [0.15, 0.43, 0.57, 0.85]) { const tx = VW * k, ty = ground - 46; const fl = Math.sin(fr * 0.4 + k * 20) * 1.5;
+    ctx.fillStyle = 'rgba(255,170,60,.25)'; ctx.beginPath(); ctx.arc(tx, ty - 6, 14 + fl, 0, 7); ctx.fill();
+    ctx.fillStyle = '#5c3417'; ctx.fillRect(tx - 1.5, ty - 2, 3, 12);
+    ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.ellipse(tx, ty - 6, 4, 7 + fl, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffe066'; ctx.beginPath(); ctx.ellipse(tx, ty - 4, 2, 4, 0, 0, 7); ctx.fill(); }
 }
 function drawDecor(d) {
   const x = d.x, y = d.y;
