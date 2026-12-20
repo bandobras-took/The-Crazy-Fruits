@@ -7,6 +7,7 @@
 ### [▶ Play it now](https://bandobras-took.github.io/The-Crazy-Fruits/)
 
 Works in any modern browser on a PC, phone or tablet. There's nothing to install.
+Tap **⛶ Full screen** for the biggest view. On an iPhone, add it to your Home Screen to play full screen.
 
 <img src="docs/img/gameplay.png" alt="Running through a level collecting stars" width="720">
 
@@ -41,6 +42,8 @@ You can skip the story with the **Skip** button, or watch it again from the menu
 
 <p align="center"><img src="docs/img/menu.png" alt="The start menu" width="620"></p>
 
+The menu is made for little fingers: big hero cards, baddies you tap on or off, a bouncy **Play!** button, and it always fits on the screen, even on a phone held sideways. The menu shows the game version (now **v19**), so you can check you have the newest one.
+
 ---
 
 ## 😈 The baddies
@@ -58,16 +61,32 @@ You can switch any baddie type **off** on the start menu. There are never more t
 
 ---
 
+## 🌍 Five worlds
+
+Every level happens in a world picked at random, and you never get the same one twice in a row:
+
+<p align="center"><img src="docs/img/worlds.png" alt="Sunny Meadow, Sandy Desert, Snowy Peaks, Candy Land and Jungle Jumble" width="720"></p>
+
+🌼 **Sunny Meadow** · 🌵 **Sandy Desert** · ❄️ **Snowy Peaks** · 🍭 **Candy Land** · 🌴 **Jungle Jumble**
+
+---
+
 ## 🏰 Boss battle
 
-Every level ends at a castle, where one of two bosses is waiting (picked at random):
+As you get near the end of a level, the sky turns to night, the path turns to stone and a big castle rises up ahead.
+
+Parked outside is the **gum fatory** from Elena's story, now **on wheels**! Walk into it and you hop into the seat on top. It drives you right into the castle, the gate slams shut behind you, and you jump out to face the boss.
+
+<p align="center"><img src="docs/img/factory-ride.png" alt="Hopping into the gum factory, driving into the castle and jumping out" width="720"></p>
+
+One of two bosses is waiting inside (picked at random):
 
 <p align="center"><img src="docs/img/bosses.png" alt="Captain Cackle and The Mauve Wizard" width="300"></p>
 
 - **Captain Cackle** throws "HA!" shouts along the ground. Jump over them!
-- **The Mauve Wizard** fires magic sparks at you.
+- **The Mauve Wizard** fires a magic spark at you, one at a time.
 
-Beat them by **jumping on their head**, or by **jumping on the lever of the gum shooter** from Elena's story. That launches a big blob of gum that splats right on the boss! 🍬
+Beat them by **jumping on their head**, or by **jumping on the lever of the gum factory** you drove in. That launches a big blob of gum that splats right on the boss! 🍬
 
 <p align="center"><img src="docs/img/boss-gum.png" alt="Firing the gum shooter at The Mauve Wizard" width="620"></p>
 
@@ -84,12 +103,13 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 | Move | ← → arrow keys, or A / D | ◀ ▶ buttons, bottom left |
 | Jump | Space, W, ↑ or Z | **JUMP** button, bottom right |
 | Pause | P or Esc | ❚❚ button, top right |
+| Full screen | ⛶ button on the menu | ⛶ button on the menu |
 
 - **Collect stars ⭐** from the air and from star blocks (bump them from underneath). Every **50 stars** gives you an extra life.
 - You have **3 hearts** and **3 lives**. Falling down a hole loses a life.
 - **4 checkpoints** in every level (at ¼, ½, ¾ and just before the boss) mean you never go back far.
 - **Every level is randomly made.** It has pits, stairs, tree stumps, floating clouds, platforms that slide and lifts that go up. Each level is a little harder than the last.
-- **Five worlds.** Each level takes place in a world picked at random: 🌼 Sunny Meadow, 🌵 Sandy Desert, ❄️ Snowy Peaks, 🍭 Candy Land or 🌴 Jungle Jumble. You never get the same world twice in a row.
+- **Baddies never walk off edges**, so they stay where you can see them.
 - The game keeps count of **levels completed** and **total stars**, and remembers your best.
 - Turn your phone sideways for the best view.
 
@@ -98,11 +118,11 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 ## 🛠 For grown-ups
 
 - It's plain **HTML, CSS and JavaScript** with no build step and no libraries, hosted on **GitHub Pages** straight from the `main` branch.
-- `index.html` is the page. `css/style.css` holds the menus and touch buttons. `js/game.js` is the whole game: levels, physics, baddies, bosses, story and sound.
+- `index.html` is the page, and `manifest.webmanifest` plus `icons/` let it be added to a phone's Home Screen. `css/style.css` holds the menus and touch buttons. `js/game.js` is the whole game: levels, physics, baddies, bosses, story and sound.
 - `assets/` has Elena's sprite sheets (24×32 frames for heroes and baddies, 32×48 for bosses).
 - `docs/img/` has the pictures in this README.
 - To play it on your own computer, run `python -m http.server` in this folder and open <http://localhost:8000>.
-- **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the five worlds, the boss fight, the pod-car ending and game over. They also run on GitHub after every change (see the Actions tab).
+- **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the five worlds, the gum factory ride, the boss fight, the pod-car ending and game over. They also run on GitHub after every change (see the Actions tab).
 
 <div align="center">
 
