@@ -58,7 +58,7 @@ function resize() {
 
 // ---------------------------------------------------------------- images
 const IMG = {};
-const ASSET_V = 11; // bump when sprites change so browsers fetch the new files
+const ASSET_V = 12; // bump when sprites change so browsers fetch the new files
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -212,12 +212,13 @@ function generateLevel(seed, kinds, level = 1) {
   const set = (x, y, t) => { if (x >= 0 && x < STRIDE && y >= 0 && y < ROWS) grid[y * STRIDE + x] = t; };
   const col = (x, g) => { for (let y = g; y < ROWS; y++) set(x, y, GROUND); };
   const star = (tx, ty) => { if (ty >= 0) L.stars.push({ x: tx * T + 8, y: ty * T + 8, got: false }); };
-  let spikeys = 0; // only a couple of Spikeys per level
+  let spikeys = 0; // only a couple of spiky baddies per level
   const enemy = (tx, g) => {
     if (!kinds.length) return;
+    // spiky baddies (Spikey and Sticky Lime, the ones you can't squash): at most 2 per level in total
     let k = pick(kinds);
-    if (k === 'spikey' && spikeys >= 2) { const rest = kinds.filter(x => x !== 'spikey'); if (!rest.length) return; k = pick(rest); }
-    if (k === 'spikey') spikeys++;
+    if (!MINIONS[k].stomp && spikeys >= 2) { const rest = kinds.filter(x => MINIONS[x].stomp); if (!rest.length) return; k = pick(rest); }
+    if (!MINIONS[k].stomp) spikeys++;
     const m = MINIONS[k];
     L.enemies.push({ kind: k, x: tx * T + (T - m.w) / 2, y: g * T - m.h, w: m.w, h: m.h, vx: 0, vy: 0,
       dir: -1, state: 'walk', t: ri(0, 200), active: false, onGround: false });
