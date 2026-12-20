@@ -21,7 +21,7 @@ const HEROES = [
   { id: 'boy_ginger', name: 'Z-Man', team: 'kids', h: 28 },
 ];
 const MINIONS = {
-  broccoli:   { name: 'Broccoli Brute', w: 16, h: 28, speed: 0.45, stomp: true, ledge: true },
+  broccoli:   { name: 'Broccoli Brute', w: 16, h: 28, fh: 35, speed: 0.45, stomp: true, ledge: true },
   banana:     { name: 'Bad Banana',     w: 14, h: 28, speed: 0.7,  stomp: true, taunt: true },
   green_blob: { name: 'Sticky Lime',    w: 18, h: 22, speed: 0.55, stomp: false, hop: true },
   spikey:     { name: 'Spikey',         w: 18, h: 20, speed: 0.4,  stomp: false, ledge: true },
@@ -635,7 +635,7 @@ function spawnBoss() {
 }
 function hitBoss(b, how) {
   if (b.inv > 0 || b.state === 'intro' || b.state === 'dying') return false;
-  b.hp--; b.inv = 60; b.t = 0; G.shake = 12; Sound.bossHit();
+  b.hp--; b.inv = 60; b.t = 0; G.shake = 8; Sound.bossHit();
   burst(b.x + b.w / 2, b.y + 6, how === 'gum' ? '#ff8fc0' : '#ffffff', 14, 2.5);
   floatText(b.x + b.w / 2, b.y - 10, how === 'gum' ? 'GUMMED!' : 'BONK!', how === 'gum' ? '#ff8fc0' : '#ffd23f');
   b.state = b.hp <= 0 ? 'dying' : 'hurt';
@@ -951,9 +951,11 @@ function render() {
   ctx.imageSmoothingEnabled = false;
   const L = G.L;
   let cam = Math.round(G.cam);
-  const sx = G.shake ? (Math.random() * 4 - 2) | 0 : 0, sy = G.shake ? (Math.random() * 4 - 2) | 0 : 0;
+  const sx = G.shake ? Math.round(Math.sin(G.shake * 2.1) * 2) : 0, sy = G.shake ? Math.round(Math.cos(G.shake * 1.7) * 1.5) : 0;
+  // shake moves the whole picture (background included) so nothing looks doubled
+  ctx.save(); ctx.translate(sx, sy);
   drawSky(cam, G.arena || G.bossDone);
-  ctx.save(); ctx.translate(-cam + sx, sy);
+  ctx.save(); ctx.translate(-cam, 0);
   // decor
   for (const d of L.decor) if (d.x > cam - 40 && d.x < cam + VW + 20) drawDecor(d);
   if (G.machine.x > cam - 120 && G.machine.x < cam + VW) drawMachine();
@@ -1008,7 +1010,7 @@ function render() {
     const img = IMG[e.kind], m = MINIONS[e.kind];
     let f = e.state === 'dead' ? 3 : e.state === 'taunt' ? 2 : ((e.t >> 3) % 2);
     if (e.knocked) f = 2;
-    drawFrame(img, f, 24, 32, e.x + e.w / 2, e.y + e.h + 1, e.dir < 0 && !(e.kind === 'banana' && f === 2), 1, e.state === 'dead' && e.t > 25 ? 0.5 : 1);
+    drawFrame(img, f, 24, m.fh || 32, e.x + e.w / 2, e.y + e.h + 1, e.dir < 0 && !(e.kind === 'banana' && f === 2), 1, e.state === 'dead' && e.t > 25 ? 0.5 : 1);
   }
   // boss
   const b = G.boss;
@@ -1018,8 +1020,8 @@ function render() {
     else if (b.state === 'attack' && b.t >= 12) f = 6;
     else if (Math.abs(b.vx) > 0.1) f = 2 + ((b.anim / 6 | 0) % 4);
     else f = (G.frame >> 5) % 2;
-    const blink = b.inv > 0 && (G.frame >> 2) % 2 && b.state !== 'dying';
-    if (!blink) drawFrame(IMG[b.kind], f, 32, 48, b.x + b.w / 2, b.y + b.h + 3, b.dir < 0 && !(f === 6 && b.kind === 'boss_red_hair'), 1.5, b.state === 'dying' ? Math.max(0, 1 - b.t / 110) : 1);
+    const flash = b.inv > 0 && b.state !== 'dying' && (G.frame >> 3) % 2;
+    drawFrame(IMG[b.kind], f, 32, 48, b.x + b.w / 2, b.y + b.h + 3, b.dir < 0 && !(f === 6 && b.kind === 'boss_red_hair'), 1.5, b.state === 'dying' ? Math.max(0, 1 - b.t / 110) : flash ? 0.45 : 1);
     if (b.gummed > 0 && b.state !== 'dying') { drawGumBlob(b.x + b.w / 2, b.y + 4, 11); ctx.fillStyle = '#ff8fc0'; ctx.fillRect(b.x + 6, b.y + 8, 3, 6 + (G.frame % 40) / 8); }
   }
   // projectiles
@@ -1052,6 +1054,7 @@ function render() {
   for (const q of G.parts) { ctx.fillStyle = q.color; ctx.globalAlpha = Math.min(1, q.life / 20); ctx.fillRect(q.x | 0, q.y | 0, q.size, q.size); }
   ctx.globalAlpha = 1;
   for (const q of G.texts) text(q.text, q.x, q.y, { align: 'center', size: 8, color: q.color });
+  ctx.restore();
   ctx.restore();
   drawHUD();
 }
@@ -1435,7 +1438,7 @@ function buildMenu() {
   const bad = $('#baddies');
   for (const [id, m] of Object.entries(MINIONS)) {
     const b = document.createElement('button'); b.className = 'baddie'; b.type = 'button';
-    b.appendChild(mkThumb(id, 24, 32, 0, 2));
+    b.appendChild(mkThumb(id, 24, m.fh || 32, 0, 2));
     const n = document.createElement('span'); n.textContent = m.name; b.appendChild(n);
     const st = document.createElement('span'); st.className = 'state'; b.appendChild(st);
     if (!m.stomp) { const no = document.createElement('span'); no.className = 'note'; no.textContent = "can't be squashed!"; b.appendChild(no); }
