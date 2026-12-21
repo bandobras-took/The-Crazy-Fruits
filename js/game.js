@@ -8,6 +8,7 @@ const E = 0, GROUND = 1, BRICK = 2, SBLOCK = 3, USED = 4, STONE = 5, CLOUD = 6, 
 const SOLID = [false, true, true, true, true, true, false, true, true];
 const GRAV = 0.36, MAXFALL = 7.5, JUMPV = -7.2, MAXSPD = 2.2;
 const START_LIVES = 3, MAX_HEARTS = 3;
+const JET_STARS = 25;                             // stars in one level that call in the jet pack
 
 const HEROES = [
   { id: 'strawberry', name: 'Strawberry', team: 'fruits', h: 28 },
@@ -26,11 +27,13 @@ const MINIONS = {
   green_blob: { name: 'Sticky Lime',    w: 18, h: 22, speed: 0.55, stomp: false, hop: true, ledge: true },
   spikey:     { name: 'Spikey',         w: 18, h: 20, speed: 0.4,  stomp: false, ledge: true },
 };
+const BOSS_W = 20, BOSS_H = 46, BOSS_SCALE = 1; // small enough to hop on easily (heroes are 28 tall)
+const PLAT_TILES = 5;                             // width of clouds, moving platforms and lifts
 const BOSSES = {
   boss_red_hair:    { name: 'Captain Cackle', attack: 'ha' },
   boss_purple_cape: { name: 'The Mauve Wizard', attack: 'spark', fh: 53 },
 };
-// Worlds: each level picks one at random (never the same one twice in a row).
+// Worlds: the player drives to the one they want (see Drive), but never the same one twice in a row.
 const BIOMES = {
   meadow: { name: 'Sunny Meadow', sky: ['#4fa8f0', '#a8dcff', '#e6f6ff'], sun: '#fff3a0',
     far: '#8fa8d8', cap: '#f4f8ff', hill1: '#a6dc8e', hill2: '#6cc456', farTree: '#4f9e46', farShape: 'tree',
@@ -84,7 +87,7 @@ function resize() {
 // ---------------------------------------------------------------- images
 const IMG = {};
 const ASSET_V = 17; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v20';
+const GAME_VERSION = 'v21';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -131,6 +134,12 @@ const Sound = {
   hurt() { this.note(440, 0.35, 'sawtooth', 0.15, 0, -330); },
   bossHit() { this.note(160, 0.3, 'sawtooth', 0.25, 0, -110); this.note(90, 0.4, 'triangle', 0.4); },
   attack() { this.note(600, 0.2, 'triangle', 0.15, 0, 500); },
+  honk() { this.note(392, 0.12, 'square', 0.12); this.note(494, 0.12, 'square', 0.1); },
+  splash() { this.note(700, 0.18, 'triangle', 0.18, 0, -500); },
+  boost() { this.note(200, 0.45, 'sawtooth', 0.13, 0, 700); },
+  jetIn() { this.note(140, 0.8, 'sawtooth', 0.12, 0, 900); this.note(90, 0.8, 'triangle', 0.25, 0, 300); },
+  jetOn() { this.note(130, 0.1, 'square', 0.25); this.seq([72, 79, 84, 91], 0.06); },
+  jetBurn() { this.note(110, 0.13, 'sawtooth', 0.07, 0, -50); },
   check() { this.seq([72, 76, 79, 84], 0.08); },
   oneUp() { this.seq([76, 79, 88, 84, 86, 91], 0.07); },
   die() { this.seq([71, 77, 77, 77, 76, 74, 72], 0.13, 'square', 0.15); },
@@ -147,6 +156,11 @@ const Music = {
     boss: { step: 0.11,
       mel:  [69,0,72,69,76,0,72,0, 69,0,72,69,77,0,76,0, 69,0,72,69,76,0,81,0, 79,77,76,74,72,0,71,0],
       bass: [45,0,45,0,45,0,45,0, 41,0,41,0,41,0,41,0, 43,0,43,0,43,0,43,0, 40,0,40,0,44,0,44,0] },
+    drive: { step: 0.14,
+      mel:  [67,0,72,0,76,0,72,0, 79,0,76,0,72,0,0,0, 69,0,72,0,77,0,72,0, 81,0,77,0,72,0,0,0,
+             67,0,71,0,74,0,71,0, 79,0,77,0,74,0,0,0, 76,0,79,0,84,0,79,0, 76,0,74,0,72,0,0,0],
+      bass: [48,0,55,0,48,0,55,0, 48,0,55,0,48,0,55,0, 53,0,60,0,53,0,60,0, 53,0,60,0,53,0,60,0,
+             55,0,50,0,55,0,50,0, 55,0,50,0,55,0,50,0, 48,0,55,0,48,0,55,0, 48,0,55,0,48,0,43,0] },
     story: { step: 0.2,
       mel:  [76,0,79,0,81,0,79,76, 74,0,72,0,74,0,0,0, 76,0,79,0,84,0,81,79, 76,0,74,0,72,0,0,0],
       bass: [48,0,0,0,52,0,0,0, 43,0,0,0,47,0,0,0, 45,0,0,0,48,0,0,0, 43,0,0,0,48,0,0,0] },
@@ -184,21 +198,28 @@ function syncInput() {
 }
 addEventListener('keydown', e => {
   if (state === 'story') { if (['Space', 'Enter', 'Escape', 'ArrowRight'].includes(e.code)) { e.preventDefault(); e.code === 'Escape' ? Story.skip() : Story.next(); } return; }
+  if (state === 'drive' && Drive.key(e.code, true)) { e.preventDefault(); return; }
   if (KEYMAP[e.code]) {
     e.preventDefault();
     if (KEYMAP[e.code] === 'jump' && !keys[e.code]) input.jumpBuf = 8;
     keys[e.code] = true; syncInput();
   }
   if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
-    if (state === 'play') pauseGame(); else if (state === 'paused') resumeGame();
+    if (state === 'play' || state === 'drive') pauseGame(); else if (state === 'paused') resumeGame();
   }
-  if (e.code === 'Enter' && state === 'menu') startGame();
+  if (e.code === 'Enter' && state === 'play' && jetReady()) { e.preventDefault(); callJet(); }
+  if (e.code === 'Enter' && state === 'menu') { e.preventDefault(); startDrive(); }
   if ((e.code === 'Enter' || e.code === 'Space') && state === 'intro') { e.preventDefault(); $('#start-story').click(); }
 });
-addEventListener('keyup', e => { if (KEYMAP[e.code]) { keys[e.code] = false; syncInput(); } });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; syncInput(); if (state === 'play') pauseGame(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pauseGame(); });
+addEventListener('keyup', e => { Drive.key(e.code, false); if (KEYMAP[e.code]) { keys[e.code] = false; syncInput(); } });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; syncInput(); if (state === 'play' || state === 'drive') pauseGame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && (state === 'play' || state === 'drive')) pauseGame(); });
+// driving: hold a finger (or the mouse button) where the car should go
+canvas.addEventListener('pointerdown', e => { if (state === 'drive') { e.preventDefault(); Drive.point(e); } });
+addEventListener('pointermove', e => Drive.point(e, true));
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => Drive.unpoint(e));
 
+$('#jet-btn').addEventListener('pointerdown', e => { e.preventDefault(); callJet(); });
 const isTouch = ('ontouchstart' in window) || matchMedia('(pointer: coarse)').matches;
 if (isTouch) document.body.classList.add('touch');
 function setupTouch() {
@@ -218,8 +239,8 @@ function setupTouch() {
   jb.addEventListener('touchstart', e => { e.preventDefault(); touchState.jump = true; input.jumpBuf = 8; jb.classList.add('on'); syncInput(); }, { passive: false });
   const up = e => { e.preventDefault(); touchState.jump = false; jb.classList.remove('on'); syncInput(); };
   jb.addEventListener('touchend', up, { passive: false }); jb.addEventListener('touchcancel', up, { passive: false });
-  $('#pause-btn').addEventListener('touchstart', e => { e.preventDefault(); if (state === 'play') pauseGame(); }, { passive: false });
-  $('#pause-btn').addEventListener('click', () => { if (state === 'play') pauseGame(); });
+  $('#pause-btn').addEventListener('touchstart', e => { e.preventDefault(); if (state === 'play' || state === 'drive') pauseGame(); }, { passive: false });
+  $('#pause-btn').addEventListener('click', () => { if (state === 'play' || state === 'drive') pauseGame(); });
 }
 
 // ---------------------------------------------------------------- settings
@@ -229,10 +250,10 @@ const saveSettings = () => localStorage.setItem('tcf-settings', JSON.stringify(s
 Sound.muted = settings.muted;
 
 // ---------------------------------------------------------------- level generation
-function generateLevel(seed, kinds, level = 1, prevBiome = null) {
+function generateLevel(seed, kinds, level = 1, prevBiome = null, chosen = null) {
   const R = rng(seed), ri = (a, b) => a + Math.floor(R() * (b - a + 1));
   const pick = a => a[Math.floor(R() * a.length)], chance = p => R() < p;
-  const biomeId = pick(BIOME_IDS.filter(b => b !== prevBiome)), BI = BIOMES[biomeId];
+  const rolled = pick(BIOME_IDS.filter(b => b !== prevBiome)), biomeId = chosen || rolled, BI = BIOMES[biomeId];
   const STRIDE = 420, MAIN = 210, ARENA = 30;
   const grid = new Uint8Array(STRIDE * ROWS);
   const L = { grid, stride: STRIDE, W: STRIDE, stars: [], enemies: [], plats: [], cps: [], decor: [], seed, biome: biomeId };
@@ -260,13 +281,13 @@ function generateLevel(seed, kinds, level = 1, prevBiome = null) {
     return [x + n, g];
   }
   function blocks(x, g, d) {
-    const n = ri(9, 13); for (let i = 0; i < n; i++) { col(x + i, g); decor(x + i, g); }
-    const by = g - 4, len = ri(3, 6), bx = x + ri(2, n - len - 1);
+    const n = ri(11, 15); for (let i = 0; i < n; i++) { col(x + i, g); decor(x + i, g); }
+    const by = g - 4, len = ri(5, 8), bx = x + ri(2, n - len - 1);
     let has = false;
     for (let i = 0; i < len; i++) { const sb = chance(0.35); set(bx + i, by, sb ? SBLOCK : BRICK); has = has || sb; }
     if (!has) set(bx + ri(0, len - 1), by, SBLOCK);
     if (by - 4 >= 1 && chance(0.5)) {
-      const ul = ri(2, len - 1), ux = bx + ri(1, len - ul);
+      const ul = ri(3, len - 1), ux = bx + ri(1, len - ul);
       for (let i = 0; i < ul; i++) { set(ux + i, by - 4, chance(0.4) ? SBLOCK : BRICK); star(ux + i, by - 5); }
     } else if (chance(0.5)) for (let i = 0; i < len; i++) star(bx + i, by - 1);
     if (chance(0.6 + d * 0.3)) enemy(x + ri(2, n - 2), g);
@@ -315,8 +336,8 @@ function generateLevel(seed, kinds, level = 1, prevBiome = null) {
   }
   function movingH(x, g, d) {
     const pre = ri(2, 3); for (let i = 0; i < pre; i++) col(x + i, g);
-    const P = ri(7, 10), sx = x + pre;
-    L.plats.push({ x: sx * T, y: g * T, w: 48, h: 8, ax: sx * T, bx: (sx + P - 3) * T, ay: g * T, by: g * T, sp: 0.7 + d * 0.6, ph: R() * 2, dx: 0, dy: 0 });
+    const P = PLAT_TILES + ri(4, 7), sx = x + pre;
+    L.plats.push({ x: sx * T, y: g * T, w: PLAT_TILES * T, h: 8, ax: sx * T, bx: (sx + P - PLAT_TILES) * T, ay: g * T, by: g * T, sp: 0.7 + d * 0.6, ph: R() * 2, dx: 0, dy: 0 });
     for (let i = 1; i < P - 1; i++) star(sx + i, g - 3);
     const post = ri(3, 5); for (let i = 0; i < post; i++) col(sx + P + i, g);
     return [sx + P + post, g];
@@ -327,21 +348,21 @@ function generateLevel(seed, kinds, level = 1, prevBiome = null) {
     const N = ri(3, 4);
     for (let n = 0; n < N; n++) {
       const r = g - ri(0, 3);
-      for (let j = 0; j < 3; j++) set(cx + j, r, CLOUD);
-      star(cx + 1, r - 2);
-      cx += 3 + ri(1, 2 + Math.round(d));
+      for (let j = 0; j < PLAT_TILES; j++) set(cx + j, r, CLOUD);
+      star(cx + (PLAT_TILES >> 1), r - 2);
+      cx += PLAT_TILES + ri(1, 2 + Math.round(d));
     }
     const post = ri(3, 5); for (let i = 0; i < post; i++) col(cx + i, g);
     return [cx + post, g];
   }
   function lift(x, g, d) {
-    const g2 = g - 6;
-    for (let i = 0; i < 4; i++) col(x + i, g);
-    L.plats.push({ x: x * T, y: g * T - 8, w: 48, h: 8, ax: x * T, bx: x * T, ay: g * T - 8, by: g2 * T, sp: 0.6, ph: 0, dx: 0, dy: 0 });
-    for (let y = g2 - 1; y < g - 2; y += 2) star(x + 1, y);
-    const n = ri(7, 10); for (let i = 0; i < n; i++) { col(x + 3 + i, g2); decor(x + 3 + i, g2); }
-    if (chance(0.5 + d * 0.3)) enemy(x + 3 + ri(3, n - 1), g2);
-    return [x + 3 + n, g2];
+    const g2 = g - 6, W = PLAT_TILES;
+    for (let i = 0; i <= W; i++) col(x + i, g);
+    L.plats.push({ x: x * T, y: g * T - 8, w: W * T, h: 8, ax: x * T, bx: x * T, ay: g * T - 8, by: g2 * T, sp: 0.6, ph: 0, dx: 0, dy: 0 });
+    for (let y = g2 - 1; y < g - 2; y += 2) star(x + (W >> 1), y);
+    const n = ri(7, 10); for (let i = 0; i < n; i++) { col(x + W + i, g2); decor(x + W + i, g2); }
+    if (chance(0.5 + d * 0.3)) enemy(x + W + ri(3, n - 1), g2);
+    return [x + W + n, g2];
   }
   function gauntlet(x, g, d) {
     const n = ri(12, 16); for (let i = 0; i < n; i++) { col(x + i, g); decor(x + i, g); }
@@ -352,7 +373,7 @@ function generateLevel(seed, kinds, level = 1, prevBiome = null) {
   }
 
   const chunks = [
-    [flat, 2.6, 0], [blocks, 2.2, 0], [pit, 2, 0], [step, 1.5, 0], [stairs, 1, 0.05], [stumps, 1.2, 0],
+    [flat, 2.6, 0], [blocks, 2.2, 0], [pit, 2, 0], [step, 1.5, 0], [stairs, 1, 0.05, g => g >= 8], [stumps, 1.2, 0],
     [movingH, 1.4, 0.1], [floats, 1.1, 0.2], [lift, 0.9, 0.15, g => g >= 11], [gauntlet, 1.3, 0.15],
   ];
   let x, g = 13, last = null, cpi = 0;
@@ -426,18 +447,19 @@ function buildTiles() {
 let state = 'loading';
 let G = null;
 
-function newGame(seed, run) {
+function newGame(seed, run, world) {
   run = run || { level: 1, stars: 0, lives: START_LIVES, squashed: 0 };
   const hero = HEROES.find(h => h.id === settings.hero) || HEROES[0];
   const kinds = Object.keys(MINIONS).filter(k => settings.enabled[k]);
   seed = seed == null ? (Math.random() * 1e9) | 0 : seed;
-  const L = generateLevel(seed, kinds, run.level, run.prevBiome);
+  const L = generateLevel(seed, kinds, run.level, run.prevBiome, world);
   G = { L, seed, hero, run, stars: 0, squashed: 0, lives: run.lives, frame: 0, time: 0,
     cam: 0, parts: [], pops: [], texts: [], bumps: [], projs: [], boss: null, trophy: null,
     arena: false, bossDone: false, banner: 0, msg: null, shake: 0, nextLifeAt: (Math.floor(run.stars / 50) + 1) * 50,
     respawn: { x: 2 * T, g: 13 }, deathT: 0, starPulse: 0, outro: null,
     spd: 1 + Math.min(0.4, (run.level - 1) * 0.08),
-    machine: { x: L.parkX, cd: 0, press: 0, v: 0, spin: 0 }, ride: null };
+    machine: { x: L.parkX, cd: 0, press: 0, v: 0, spin: 0 }, ride: null,
+    jet: null, jetDone: false, jetOffered: false }; // jet: null | { phase: 'in' | 'on' | 'off', t, ... }
   G.player = makePlayer(hero);
   placePlayer();
   G.cam = 0;
@@ -498,7 +520,7 @@ function addStar(x, y) {
 // ---------------------------------------------------------------- update
 function update() {
   G.frame++;
-  if (state === 'dying') { updateDying(); updateFx(); return; }
+  if (state === 'dying') { if (G.jet) G.jet.fire = false; updateDying(); updateFx(); return; }
   if (state === 'outro') { updateOutro(); return; }
   if (state === 'ride') { updateRide(); return; }
   G.time++;
@@ -507,6 +529,7 @@ function update() {
   updateEnemies();
   updateStars();
   updateCheckpoints();
+  updateJet();
   updateArena();
   if (state === 'ride') return;
   updateBoss();
@@ -545,6 +568,7 @@ function updatePlayer() {
   }
   if (p.jumping && !input.jump && p.vy < -2.5) { p.vy = -2.5; p.jumping = false; }
   if (p.vy >= 0) p.jumping = false;
+  jetBoost(p);
   p.vy = Math.min(p.vy + GRAV, MAXFALL);
 
   if (p.platform) { moveX(p, p.platform.dx); p.y += p.platform.dy; }
@@ -552,7 +576,8 @@ function updatePlayer() {
   p.prevBottom = prevBottom;
   if (moveX(p, p.vx)) p.vx = 0;
   const head = moveY(p, p.vy);
-  if (head) hitBlock(head.tx, head.ty);
+  if (head) { hitBlock(head.tx, head.ty); if (G.jet) G.jet.wait = 14; } // let go for a moment, or the block gets bumped every frame
+  if (G.jet && p.y < jetCeiling(p)) p.vy = Math.max(0, p.vy);             // don't fly off the top of the screen
   p.platform = null;
   if (p.vy >= 0) for (const pl of G.L.plats) {
     if (p.x + p.w > pl.x + 1 && p.x < pl.x + pl.w - 1 && prevBottom <= pl.y + 4 + Math.abs(pl.dy) && p.y + p.h >= pl.y) {
@@ -564,6 +589,62 @@ function updatePlayer() {
   if (p.inv > 0) p.inv--;
   if (p.hurtT > 0) p.hurtT--;
   if (p.y > VH + 40) killPlayer();
+}
+// ---------------------------------------------------------------- jet pack
+// Collect JET_STARS stars in a level and a button flashes up. Press it and a jet pack swooshes in and clips onto the hero's back.
+// Hold jump to fly. It zooms off by itself at the checkpoint before the boss.
+const jetSpot = p => ({ x: p.x + p.w / 2 - p.facing * 10, y: p.y + p.h - 11 });
+const bossCheckpointX = () => G.L.cps.find(c => c.boss).x;
+// How high the jet pack may fly: the top of the screen, or a bit above it to clear blocks that are right at the top.
+function jetCeiling(p) {
+  for (let tx = Math.floor((p.x - 20) / T); tx <= Math.floor((p.x + p.w + 20) / T); tx++) if (solidAt(tx, 0) || solidAt(tx, 1)) return -p.h - 4;
+  return 2;
+}
+// At JET_STARS stars a flashing button offers the jet pack; pressing it calls the jet pack in.
+const jetReady = () => !!G && state === 'play' && !G.jetDone && G.stars >= JET_STARS && !G.arena && !G.bossDone && G.player.x < bossCheckpointX();
+function callJet() {
+  if (!jetReady()) return;
+  G.jetDone = true; G.jet = { phase: 'in', t: 0, sx: G.cam - 30, sy: 30, x: G.cam - 30, y: 30, wait: 0, fire: false };
+  Sound.jetIn(); showJetButton();
+}
+function showJetButton() { $('#jet-btn').classList.toggle('hidden', !jetReady()); }
+function jetBoost(p) {
+  const j = G.jet; if (!j) return;
+  j.fire = false;
+  if (j.wait > 0) j.wait--;
+  if (j.phase !== 'on' || j.wait > 0 || !input.jump || p.onGround || p.hurtT > 0 || p.vy <= -3 || p.y < jetCeiling(p)) return;
+  p.vy = Math.max(-3, p.vy - 0.8); j.fire = true;
+}
+function updateJet() {
+  const p = G.player, j = G.jet;
+  if (!j) {
+    if (!G.jetOffered && jetReady()) { G.jetOffered = true; Sound.oneUp(); }
+    return;
+  }
+  j.t++;
+  const s = jetSpot(p);
+  if (j.phase !== 'off' && p.x >= bossCheckpointX()) { dropJet(); return; }
+  if (j.phase === 'in') {
+    const k = Math.min(1, j.t / 50), e = k * k * (3 - 2 * k);
+    j.x = j.sx + (s.x - j.sx) * e; j.y = j.sy + (s.y - j.sy) * e + Math.sin(k * Math.PI) * 26;
+    G.parts.push({ x: j.x, y: j.y + 7, vx: -1, vy: 0.4, life: 22, color: G.frame % 2 ? '#ffd23f' : '#ff9a3c', size: 3 });
+    if (k >= 1) { j.phase = 'on'; j.t = 0; Sound.jetOn(); burst(s.x, s.y, '#ffd23f', 16, 2.5); G.msg = { text: 'JET PACK! Hold jump to fly!', t: 200 }; }
+  } else if (j.phase === 'on') {
+    j.x = s.x; j.y = s.y;
+    if (j.fire) {
+      G.parts.push({ x: s.x - 1 + (Math.random() * 4 - 2), y: s.y + 12, vx: -p.vx * 0.2, vy: 1.6, life: 16, color: ['#ffd23f', '#ff9a3c', '#d9d4e8'][G.frame % 3], size: 2 });
+      if (G.frame % 5 === 0) Sound.jetBurn();
+    }
+  } else {
+    j.vy -= 0.18; j.x += 1.2; j.y += j.vy;
+    G.parts.push({ x: j.x, y: j.y + 10, vx: 0, vy: 1, life: 20, color: G.frame % 2 ? '#ffd23f' : '#d9d4e8', size: 3 });
+    if (j.y < -40) G.jet = null;
+  }
+}
+function dropJet() {
+  const j = G.jet;
+  j.phase = 'off'; j.t = 0; j.vy = 0; j.fire = false; Sound.jetIn();
+  G.msg = { text: 'Bye bye jet pack! Boss ahead...', t: 150 };
 }
 function hitBlock(tx, ty) {
   const t = tileAt(tx, ty);
@@ -671,12 +752,12 @@ const arenaSpot = () => (G.L.arenaX + 2) * T;
 const SEAT_H = 14, seatSink = () => Math.min(11, G.player.h * 0.45);
 const seatY = () => 13 * T - 52 - SEAT_H - G.player.h + seatSink();
 function startArena() {
-  G.arena = true; G.gateT = 0;
+  G.jet = null; G.arena = true; G.gateT = 0;
   for (let y = 0; y < 13; y++) setTile(G.L.arenaX, y, GATE);
   spawnBoss();
 }
 function startRide() {
-  const p = G.player;
+  const p = G.player; G.jet = null;
   state = 'ride'; p.vx = 0; p.vy = 0; p.facing = 1; p.inv = 0; p.platform = null;
   G.ride = { phase: 'hop', t: 0, sx: p.x, sy: p.y };
   Sound.jump && Sound.jump();
@@ -736,7 +817,7 @@ function updateCamera() {
 // ---------------------------------------------------------------- boss
 function spawnBoss() {
   const L = G.L, hp = 5 + Math.min(3, G.run.level - 1);
-  G.boss = { kind: L.bossKind, x: (L.arenaX + 21) * T, y: 13 * T - 68, w: 28, h: 68, vx: 0, vy: 0, dir: -1,
+  G.boss = { kind: L.bossKind, x: (L.arenaX + 21) * T, y: 13 * T - BOSS_H, w: BOSS_W, h: BOSS_H, vx: 0, vy: 0, dir: -1,
     hp, max: hp, state: 'intro', t: 0, inv: 0, onGround: false, anim: 0, gummed: 0 };
   G.banner = 170; Music.start('boss');
 }
@@ -790,9 +871,9 @@ function updateBoss() {
 
   if (state === 'play' && b.state !== 'dying') {
     // generous head zone for stomping, smaller body zone for getting hurt
-    const head = { x: b.x - 8, y: b.y - 6, w: b.w + 16, h: 34 };
-    const body = { x: b.x + 5, y: b.y + 22, w: b.w - 10, h: b.h - 22 };
-    if (p.vy > 0 && overlap(p, head) && p.prevBottom <= b.y + 30) {
+    const head = { x: b.x - 12, y: b.y - 6, w: b.w + 24, h: 30 };
+    const body = { x: b.x + 3, y: b.y + 22, w: b.w - 6, h: b.h - 22 };
+    if (p.vy > 0 && overlap(p, head) && p.prevBottom <= b.y + 24) {
       p.vy = -7.5; p.vx = towards < 0 ? 2.4 : -2.4; p.jumping = false;
       hitBoss(b, 'stomp');
     } else if (overlap(p, body) && b.inv === 0 && b.state !== 'intro') hurtPlayer();
@@ -803,9 +884,9 @@ function bossAttack(b, extra) {
   const rage = b.max - b.hp;
   if (info.attack === 'ha') {
     const x = b.dir > 0 ? b.x + b.w : b.x - 22;
-    G.projs.push({ kind: 'ha', x, y: 13 * T - (extra ? 54 : 16), w: 22, h: 12, vx: b.dir * (2.2 + rage * 0.2), vy: 0, life: 400 });
+    G.projs.push({ kind: 'ha', x, y: 13 * T - (extra ? 42 : 16), w: 22, h: 12, vx: b.dir * (2.2 + rage * 0.2), vy: 0, life: 400 });
   } else {
-    const p = G.player, sx = b.x + b.w / 2 + b.dir * 20, sy = b.y + 8;
+    const p = G.player, sx = b.x + b.w / 2 + b.dir * 14, sy = b.y + 8;
     const base = Math.atan2(p.y + p.h / 2 - sy, p.x + p.w / 2 - sx);
     const n = 1; // a single magic spark, easy to dodge
     for (let i = 0; i < n; i++) { const a = base, s = 1.8 + rage * 0.12;
@@ -871,7 +952,7 @@ function updateOutro() {
     else { o.phase = 'hop'; o.hop = { t: 0, x0: p.x, y0: p.y }; p.vx = 0; Sound.jump(); }
   } else if (o.phase === 'hop') {
     const h = o.hop, car = o.cars[0]; h.t++;
-    const k = Math.min(1, h.t / 32), ex = car.x - p.w / 2, ey = car.y - 8 - p.h;
+    const k = Math.min(1, h.t / 32), ex = car.x - p.w / 2, ey = car.y - 3 - p.h;
     p.x = h.x0 + (ex - h.x0) * k; p.y = h.y0 + (ey - h.y0) * k - Math.sin(k * Math.PI) * 44; p.onGround = false;
     if (k >= 1) { o.phase = 'board'; car.id = G.hero.id; o.t = 0; burst(car.x, car.y - 20, '#ffd23f', 12, 2); }
   } else if (o.phase === 'board') {
@@ -1191,9 +1272,9 @@ function render() {
     else if (Math.abs(b.vx) > 0.1) f = 2 + ((b.anim / 6 | 0) % 4);
     else f = (G.frame >> 5) % 2;
     const wobble = b.state === 'hurt' && b.t < 30 ? Math.round(Math.sin(b.t * 1.3) * 2) : 0;
-    drawFrame(IMG[b.kind], f, 32, BOSSES[b.kind].fh || 48, b.x + b.w / 2 + wobble, b.y + b.h + 3, b.dir < 0 && !(f === 6 && b.kind === 'boss_red_hair'), 1.5, b.state === 'dying' ? Math.max(0, 1 - b.t / 110) : 1);
-    if (b.state === 'hurt' && b.t < 40) for (let i = 0; i < 3; i++) { const a = G.frame * 0.15 + i * 2.1; drawStar(b.x + b.w / 2 + Math.cos(a) * 14, b.y - 4 + Math.sin(a) * 4, 3.5, 0); }
-    if (b.gummed > 0 && b.state !== 'dying') { drawGumBlob(b.x + b.w / 2, b.y + 4, 11); ctx.fillStyle = '#ff8fc0'; ctx.fillRect(b.x + 6, b.y + 8, 3, 6 + (G.frame % 40) / 8); }
+    drawFrame(IMG[b.kind], f, 32, BOSSES[b.kind].fh || 48, b.x + b.w / 2 + wobble, b.y + b.h + 3, b.dir < 0 && !(f === 6 && b.kind === 'boss_red_hair'), BOSS_SCALE, b.state === 'dying' ? Math.max(0, 1 - b.t / 110) : 1);
+    if (b.state === 'hurt' && b.t < 40) for (let i = 0; i < 3; i++) { const a = G.frame * 0.15 + i * 2.1; drawStar(b.x + b.w / 2 + Math.cos(a) * 11, b.y - 4 + Math.sin(a) * 4, 3.5, 0); }
+    if (b.gummed > 0 && b.state !== 'dying') { drawGumBlob(b.x + b.w / 2, b.y + 4, 8); ctx.fillStyle = '#ff8fc0'; ctx.fillRect(b.x + 4, b.y + 8, 3, 6 + (G.frame % 40) / 8); }
   }
   // projectiles
   for (const q of G.projs) {
@@ -1217,6 +1298,7 @@ function render() {
   // player
   const o = G.outro;
   if (!o || o.phase === 'arrive' || o.phase === 'walk' || o.phase === 'hop') drawPlayer();
+  if (G.jet && G.jet.phase !== 'on') drawJetPack(G.jet.x, G.jet.y, true); // swooshing in or away
   if (G.ride && G.ride.phase !== 'hop' && G.ride.phase !== 'out') drawSeatTub();
   if (o) {
     for (const c of o.cars) drawPodCar(c.x, c.y - (o.phase === 'drive' ? Math.abs(Math.sin(G.frame * 0.4 + c.x)) * 2 : 0), c.id, 1);
@@ -1242,6 +1324,15 @@ function drawCloudTile(tx, ty) {
   ctx.fillStyle = '#bfe0ff'; ctx.fillRect(x + (L ? 2 : 0), y + 8, 16 - (L ? 2 : 0) - (Rr ? 2 : 0), 2);
   ctx.fillStyle = '#ffffff'; ctx.fillRect(x + 6, y + 1, 3, 1);
 }
+// jet pack centred on x, y: red nose, silver tank, little fins and (when boosting) a flame
+function drawJetPack(x, y, fire) {
+  x = Math.round(x); y = Math.round(y);
+  const box = (c, a, b, w, h) => { ctx.fillStyle = c; ctx.fillRect(x + a, y + b, w, h); };
+  if (fire) { const n = 5 + (G.frame >> 1) % 3 * 2; box('#ff7a2c', -3, 7, 6, n); box('#ffd23f', -2, 7, 4, n - 2); box('#fff6c2', -1, 7, 2, n - 4); }
+  box('#2b2540', -5, -7, 10, 14); box('#2b2540', -3, -10, 6, 3); box('#2b2540', -7, 2, 14, 5);
+  box('#e8483b', -2, -9, 4, 2); box('#e8483b', -4, -7, 8, 3); box('#cfd3e6', -4, -4, 8, 9); box('#ffffff', -3, -4, 2, 8);
+  box('#ffd23f', -4, -1, 8, 2); box('#e8483b', -6, 3, 2, 3); box('#e8483b', 4, 3, 2, 3); box('#5d5873', -3, 5, 6, 2);
+}
 function drawPlayer() {
   const p = G.player, hero = G.hero;
   if (state === 'play' && p.inv > 0 && p.hurtT === 0 && (G.frame >> 2) % 2) return;
@@ -1250,6 +1341,7 @@ function drawPlayer() {
   else if (!p.onGround) f = 6;
   else if (Math.abs(p.vx) > 0.15) f = 2 + ((p.anim / 7 | 0) % 4);
   else f = (G.frame >> 5) % 2;
+  if (G.jet && G.jet.phase === 'on') { const s = jetSpot(p); drawJetPack(s.x, s.y, G.jet.fire); } // behind the hero
   drawFrame(IMG[hero.id], f, 24, 32, p.x + p.w / 2, p.y + p.h + (hero.h < 28 ? 0 : 1) + (32 - 32), p.facing < 0);
 }
 function fmtTime(fr) { const s = Math.floor(fr / 60); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
@@ -1264,6 +1356,9 @@ function drawHUD() {
   for (let i = 0; i < MAX_HEARTS; i++) drawHeart(8 + i * 16, 33, i < p.hearts);
   ctx.drawImage(IMG[G.hero.id], 0, 0, 24, 32, 6, 49, 12, 16);
   text('x ' + G.lives, 21, 53, { size: 10 });
+  if (!G.jetDone && !G.arena && !G.bossDone && p.x < bossCheckpointX()) { // how close the jet pack is
+    drawJetPack(12, 80, false); text(Math.min(G.stars, JET_STARS) + '/' + JET_STARS, 22, 75, { size: 9, color: '#ffd23f' });
+  }
   const rx = VW - (isTouch ? 60 : 8);
   text('LEVEL ' + G.run.level, rx, 7, { size: 11, align: 'right', color: '#8be06a' });
   text(fmtTime(G.time), rx, 21, { size: 10, align: 'right' });
@@ -1301,16 +1396,19 @@ function drawHUD() {
 }
 
 // ---------------------------------------------------------------- shared story props (pod cars, gum shooter)
+// x, y: middle of the wheels. The hero sits down inside: legs hidden by the car, head under the glass dome.
 function drawPodCar(x, y, id, size = 1) {
-  ctx.fillStyle = '#2b2540';
-  for (const wx of [-14, 0, 14]) { ctx.beginPath(); ctx.arc(x + wx * size, y, 5 * size, 0, 7); ctx.fill(); }
-  ctx.fillStyle = '#9d97b8'; for (const wx of [-14, 0, 14]) { ctx.beginPath(); ctx.arc(x + wx * size, y, 2 * size, 0, 7); ctx.fill(); }
-  ctx.fillStyle = '#e8483b'; ctx.fillRect(x - 20 * size, y - 9 * size, 40 * size, 6 * size);
-  ctx.fillStyle = '#ffd23f'; ctx.fillRect(x - 20 * size, y - 9 * size, 40 * size, 1.5 * size);
-  if (id) drawFrame(IMG[id], 6, 24, 32, x, y - 8 * size, false, size);
-  ctx.fillStyle = 'rgba(170,220,255,.35)'; ctx.strokeStyle = '#2b2540'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.ellipse(x, y - 9 * size, 20 * size, 30 * size, 0, Math.PI, 0); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillRect(x - 12 * size, y - 30 * size, 3 * size, 10 * size);
+  const s = size, seat = id === 'blueberry' ? 8 : FRUIT_IDS.includes(id) ? 5 : 3, // fruits are shorter, so they sit a bit higher
+    dome = () => { ctx.beginPath(); ctx.ellipse(x, y - 11 * s, 20 * s, 28 * s, 0, Math.PI, 0); };
+  ctx.fillStyle = 'rgba(170,220,255,.35)'; dome(); ctx.fill();
+  if (id) drawFrame(IMG[id], 0, 24, 32, x, y - seat * s, false, s, ctx.globalAlpha);
+  ctx.fillStyle = 'rgba(200,235,255,.18)'; dome(); ctx.fill();
+  ctx.strokeStyle = '#2b2540'; ctx.lineWidth = 1.5; dome(); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillRect(x - 15 * s, y - 27 * s, 2 * s, 9 * s);
+  ctx.fillStyle = '#2b2540'; ctx.fillRect(x - 21 * s, y - 13 * s, 42 * s, 13 * s);
+  ctx.fillStyle = '#e8483b'; ctx.fillRect(x - 20 * s, y - 12 * s, 40 * s, 11 * s);
+  ctx.fillStyle = '#ffd23f'; ctx.fillRect(x - 20 * s, y - 12 * s, 40 * s, 2 * s);
+  for (const [r, c] of [[5, '#2b2540'], [2, '#9d97b8']]) { ctx.fillStyle = c; for (const wx of [-14, 0, 14]) { ctx.beginPath(); ctx.arc(x + wx * s, y, r * s, 0, 7); ctx.fill(); } }
 }
 function drawShooter(x, y, ang) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
@@ -1540,6 +1638,195 @@ const Story = (() => {
 
 // ---------------------------------------------------------------- loop
 let last = 0, acc = 0;
+// ---------------------------------------------------------------- driving game: drive the fruit car to the world you want
+const Drive = (() => {
+  const W = 1800, H = 1100, HX = 900, HY = 560, ROAD = 34, SHORE = 26;
+  const GATES = [ // where each world is on the map; bx, by bends its road
+    { id: 'meadow', short: 'Meadow', x: 270, y: 280, bx: 570, by: 240 },
+    { id: 'snow',   short: 'Snow',   x: 900, y: 190, bx: 1030, by: 370 },
+    { id: 'candy',  short: 'Candy',  x: 1530, y: 280, bx: 1230, by: 240 },
+    { id: 'desert', short: 'Desert', x: 270, y: 900, bx: 540, by: 960 },
+    { id: 'jungle', short: 'Jungle', x: 1530, y: 900, bx: 1260, by: 960 },
+  ];
+  const STEPS = 48, dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+  for (const g of GATES) { g.road = [];
+    for (let i = 0; i <= STEPS; i++) { const t = i / STEPS, u = 1 - t; g.road.push({ x: u * u * HX + 2 * u * t * g.bx + t * t * g.x, y: u * u * HY + 2 * u * t * g.by + t * t * g.y }); } }
+  const roadPts = GATES.flatMap(g => g.road);
+  const roadGap = (x, y) => { let m = dist(x, y, HX, HY) - 60; for (const p of roadPts) m = Math.min(m, dist(x, y, p.x, p.y)); return m; };
+  const KEYS = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd' };
+  const held = {}; let ptr = null, D = null, map = null, trees = null;
+
+  function buildMap() { // the ground, painted once
+    trees = [];
+    map = mk(W, H, g => {
+      g.fillStyle = '#4fa8f0'; g.fillRect(0, 0, W, H);
+      g.fillStyle = '#f4d98f'; g.beginPath(); g.roundRect ? g.roundRect(10, 10, W - 20, H - 20, 90) : g.rect(10, 10, W - 20, H - 20); g.fill();
+      g.fillStyle = '#7fd05c'; g.beginPath(); g.roundRect ? g.roundRect(24, 24, W - 48, H - 48, 80) : g.rect(24, 24, W - 48, H - 48); g.fill();
+      for (let i = 0; i < 900; i++) { g.fillStyle = i % 2 ? '#6fc04e' : '#92dd6e'; g.fillRect(40 + hash(i) * (W - 80), 40 + hash(i + 2000) * (H - 80), 4, 2); }
+      for (const q of GATES) { const B = BIOMES[q.id];
+        for (const [k, c] of [[1, B.top[1]], [0.95, B.top[0]]]) { g.fillStyle = c; g.beginPath(); g.ellipse(q.x, q.y, 205 * k, 150 * k, 0, 0, 7); g.fill(); }
+        for (let i = 0; i < 70; i++) { const a = hash(i + q.x) * 7, r = Math.sqrt(hash(i + q.y + 99)); g.fillStyle = i % 2 ? B.top[2] : B.top[1]; g.fillRect(q.x + Math.cos(a) * r * 185, q.y + Math.sin(a) * r * 132, 4, 2); }
+      }
+      const path = q => { g.beginPath(); q.road.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); };
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      for (const [w, c, r] of [[74, '#5d5873', 92], [66, '#8c86a8', 88]]) {
+        g.strokeStyle = g.fillStyle = c; g.lineWidth = w; for (const q of GATES) { path(q); g.stroke(); }
+        g.beginPath(); g.arc(HX, HY, r, 0, 7); g.fill();
+      }
+      g.setLineDash([16, 14]); g.lineCap = 'butt'; g.strokeStyle = '#fff6c2'; g.lineWidth = 3; for (const q of GATES) { path(q); g.stroke(); }
+      g.setLineDash([]); g.fillStyle = '#8c86a8'; g.beginPath(); g.arc(HX, HY, 84, 0, 7); g.fill();
+      g.fillStyle = '#5d5873'; g.beginPath(); g.arc(HX, HY, 36, 0, 7); g.fill(); g.fillStyle = '#5cc43f'; g.beginPath(); g.arc(HX, HY, 32, 0, 7); g.fill();
+    });
+    for (const q of GATES) for (let i = 0; i < 34; i++) { // each world's own trees
+      const a = hash(i * 3 + q.x) * 7, r = 0.35 + hash(i * 7 + q.y) * 0.6, x = q.x + Math.cos(a) * r * 190, y = q.y + Math.sin(a) * r * 135;
+      if (dist(x, y, q.x, q.y) > 62 && roadGap(x, y) > 56 && y > 50) trees.push({ x, y, B: BIOMES[q.id], r: 11 + hash(i + 5) * 6, i });
+    }
+    for (let i = 0; i < 90; i++) { const x = 70 + hash(i + 300) * (W - 140), y = 80 + hash(i + 700) * (H - 140);
+      if (roadGap(x, y) > 62 && GATES.every(q => dist(x, y * 1.35, q.x, q.y * 1.35) > 225)) trees.push({ x, y, B: BIOMES.meadow, r: 9 + hash(i) * 6, i }); }
+  }
+
+  function start(run) {
+    if (!map) buildMap();
+    run = Object.assign({ level: 1, stars: 0, lives: START_LIVES, squashed: 0 }, run);
+    const from = GATES.find(g => g.id === run.prevBiome), p = from ? from.road[STEPS - 10] : { x: HX, y: HY + 62 };
+    D = { run, t: 0, phase: 'drive', pt: 0, to: null, msg: null, parts: [], boost: 0, wet: 0, honk: 0, onRoad: true,
+      car: { x: p.x, y: p.y, vx: 0, vy: 0, dir: from && from.x < HX ? 1 : from ? -1 : 1 }, stars: [], pads: [], puddles: [], cones: [], cars: [] };
+    for (const g of GATES) {
+      [7, 11, 15, 20, 25, 29, 34, 38].forEach((k, i) => { const q = g.road[k]; D.stars.push({ x: q.x + (i % 2 ? 14 : -14), y: q.y + (i % 2 ? 10 : -10) }); });
+      const a = g.road[17], b = g.road[18]; D.pads.push({ x: a.x, y: a.y, a: Math.atan2(b.y - a.y, b.x - a.x) });
+      const c = g.road[29]; D.cones.push({ x: c.x + 24, y: c.y + 16 }, { x: c.x - 24, y: c.y - 16 });
+      const w = g.road[23]; D.puddles.push({ x: w.x + 10, y: w.y + 12 });
+    }
+    FRUIT_IDS.filter(id => id !== settings.hero).slice(0, 4).forEach((id, i) => D.cars.push({ id, g: GATES[(i * 2 + 1) % 5], k: 10 + i * 8, d: 1, turn: 0, lane: 13, x: 0, y: 0, flip: false, bump: 0 }));
+    for (const k in held) held[k] = false; ptr = null; moveCars(); camera(true);
+  }
+  function camera(snap) {
+    const c = D.car, tx = clamp(c.x + c.vx * 22 - VW / 2, 0, W - VW), ty = clamp(c.y - 14 + c.vy * 16 - VH / 2, 0, H - VH);
+    if (snap) { D.cx = tx; D.cy = ty; } else { D.cx += (tx - D.cx) * 0.1; D.cy += (ty - D.cy) * 0.1; }
+    D.cx = clamp(D.cx, 0, W - VW);
+  }
+  // friendly fruit traffic: out along a road, turn round, back to the middle, round the roundabout and off down another road
+  const RING = 68; for (const g of GATES) { g.k0 = g.road.findIndex(p => dist(p.x, p.y, HX, HY) >= RING); g.angle = Math.atan2(g.road[g.k0].y - HY, g.road[g.k0].x - HX); g.ring = dist(g.road[g.k0].x, g.road[g.k0].y, HX, HY); }
+  function moveCars() {
+    for (const o of D.cars) {
+      const go = o.bump < 60, wasX = o.x; if (o.bump > 0) o.bump--;
+      let x, y, side = 0;
+      if (o.turn > 0) { // on the roundabout, always the same way round
+        if (go) o.turn = Math.max(0, o.turn - 0.019);
+        const a = o.g.angle - o.turn, r = o.g.ring + (o.ringFrom - o.g.ring) * (o.turn / o.turnAll); x = HX + Math.cos(a) * r; y = HY + Math.sin(a) * r;
+        if (!o.turn) { o.k = o.g.k0; o.d = 1; }
+      } else {
+        if (go) o.k += o.d * 0.085;
+        if (o.k > STEPS - 8) { o.k = STEPS - 8; o.d = -1; }
+        if (o.k < o.g.k0) { const next = GATES[(GATES.indexOf(o.g) + 2) % 5]; o.k = o.g.k0; o.turn = ((next.angle - o.g.angle) % 6.2832 + 6.2832) % 6.2832; o.turnAll = o.turn; o.ringFrom = o.g.ring; o.g = next; x = o.px; y = o.py; }
+        else { const i = Math.floor(o.k), f = o.k - i, a = o.g.road[i], b = o.g.road[Math.min(STEPS, i + 1)]; x = a.x + (b.x - a.x) * f; y = a.y + (b.y - a.y) * f; side = o.d * 13; }
+      }
+      o.px = x; o.py = y; o.lane += clamp(side - o.lane, -0.5, 0.5); // change lanes smoothly
+      o.x = x; o.y = y + o.lane; if (wasX && Math.abs(o.x - wasX) > 0.1) o.flip = o.x < wasX;
+    }
+  }
+  const puff = (x, y, color, n, spd) => { for (let i = 0; i < n; i++) { const a = Math.random() * 7, s = Math.random() * spd; D.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 0.6, life: 26, color }); } };
+  function steer() { // unit direction from the keys, or towards the finger / mouse
+    let x = (held.r ? 1 : 0) - (held.l ? 1 : 0), y = (held.d ? 1 : 0) - (held.u ? 1 : 0);
+    if (!x && !y && ptr) { x = ptr.x + D.cx - D.car.x; y = ptr.y + D.cy - (D.car.y - 12); if (Math.hypot(x, y) < 14) return [0, 0]; }
+    const l = Math.hypot(x, y); return l ? [x / l, y / l] : [0, 0];
+  }
+  function update() {
+    const c = D.car; D.t++;
+    for (const q of D.parts) { q.x += q.vx; q.y += q.vy; q.vy += 0.06; q.life--; } D.parts = D.parts.filter(q => q.life > 0);
+    if (D.msg && --D.msg.t <= 0) D.msg = null;
+    moveCars();
+    if (D.phase === 'enter') { // roll through the gate, then the level starts
+      D.pt++; c.x += (D.to.x - c.x) * 0.12; c.y += (D.to.y - c.y) * 0.12; camera();
+      if (D.pt % 6 === 0) puff(D.to.x + (Math.random() * 60 - 30), D.to.y - 40, ['#ffd23f', '#ff6fa8', '#7ec8ff'][D.pt % 3], 5, 2);
+      if (D.pt > 70) startGame(null, D.run, D.to.id);
+      return;
+    }
+    const [dx, dy] = steer(); D.onRoad = roadGap(c.x, c.y) < ROAD + 4;
+    const pull = D.boost > 0 ? 0.26 : D.onRoad ? 0.15 : 0.1; if (D.boost > 0) D.boost--; if (D.wet > 0) D.wet--;
+    c.vx = (c.vx + dx * pull) * 0.95; c.vy = (c.vy + dy * pull) * 0.95;
+    if (Math.abs(dx) > 0.25) c.dir = Math.sign(dx);
+    c.x = clamp(c.x + c.vx, SHORE + 24, W - SHORE - 24); c.y = clamp(c.y + c.vy, SHORE + 44, H - SHORE - 10);
+    const speed = Math.hypot(c.vx, c.vy);
+    if (speed > 1 && D.t % 5 === 0) D.parts.push({ x: c.x - c.dir * 20, y: c.y, vx: -c.vx * 0.2, vy: -0.4, life: 18, color: D.boost > 0 ? '#ff9a3c' : D.onRoad ? '#d9d4e8' : '#a8e08a' });
+    if (speed > 0.6 && D.t % 9 === 0) Sound.note(60 + speed * 16, 0.12, 'sawtooth', 0.025);
+    const push = (x, y, r) => { const d = dist(c.x, c.y, x, y) || 1; if (d >= r) return false; const nx = (c.x - x) / d, ny = (c.y - y) / d; c.x = x + nx * r; c.y = y + ny * r; c.vx = nx * 1.4; c.vy = ny * 1.4; return true; };
+    if (push(HX, HY, 46)) { // the star statue in the middle: slide around it, never get stuck
+      const nx = (c.x - HX) / 46, ny = (c.y - HY) / 46, along = -ny * dx + nx * dy, s = (Math.abs(along) > 0.1 ? Math.sign(along) : 1) * 2;
+      c.vx = -ny * s; c.vy = nx * s;
+    }
+    for (const s of D.stars) if (!s.got && dist(s.x, s.y, c.x, c.y - 10) < 24) {
+      s.got = true; Sound.star(); puff(s.x, s.y, '#ffd23f', 6, 2);
+      if (++D.run.stars % 50 === 0) { D.run.lives++; Sound.oneUp(); D.msg = { text: '1 UP!', t: 90 }; }
+    }
+    for (const p of D.pads) if (D.boost < 20 && dist(p.x, p.y, c.x, c.y) < 26) { D.boost = 45; Sound.boost(); }
+    for (const p of D.puddles) if (!D.wet && speed > 0.8 && dist(p.x, p.y, c.x, c.y) < 24) { D.wet = 40; Sound.splash(); puff(c.x, c.y, '#7ec8ff', 16, 3); }
+    for (const k of D.cones) { if (k.hit) { if (k.life > 0) { k.life--; k.x += k.vx; k.y += k.vy; k.vy += 0.2; k.a += 0.3; } }
+      else if (dist(k.x, k.y, c.x, c.y) < 22) { k.hit = true; k.life = 50; k.vx = c.vx * 1.3; k.vy = -4; k.a = 0; Sound.bump(); } }
+    if (D.honk > 0) D.honk--;
+    // bumped cars beep, then let you through so they never block the road
+    for (const o of D.cars) if (o.bump <= 0 && push(o.x, o.y, 32)) { o.bump = 110; if (!D.honk) { D.honk = 40; Sound.honk(); } }
+    for (const g of GATES) {
+      if (g.id === D.run.prevBiome) { if (push(g.x, g.y, 44)) D.msg = { text: 'You just played there! Pick another world.', t: 120 }; }
+      else if (dist(g.x, g.y, c.x, c.y) < 130 && dist(g.x, g.y, c.x, c.y) >= 48) { const d = dist(g.x, g.y, c.x, c.y); c.vx += (g.x - c.x) / d * 0.07; c.vy += (g.y - c.y) / d * 0.07; } // near misses get a gentle pull in
+      else if (dist(g.x, g.y, c.x, c.y) < 48) { D.phase = 'enter'; D.pt = 0; D.to = g; D.msg = { text: BIOMES[g.id].name + '!', t: 200 }; Sound.win(); Music.stop(); return; }
+    }
+    camera();
+  }
+
+  function drawGate(g) {
+    const B = BIOMES[g.id], shut = g.id === D.run.prevBiome, x = g.x, y = g.y + 6;
+    for (const s of [-1, 1]) { ctx.fillStyle = '#2b2540'; ctx.fillRect(x + s * 36 - 7, y - 62, 14, 64); ctx.fillStyle = B.leaf[1]; ctx.fillRect(x + s * 36 - 5, y - 60, 10, 60); ctx.fillStyle = B.top[2]; ctx.fillRect(x + s * 36 - 5, y - 60, 3, 60); }
+    ctx.fillStyle = '#2b2540'; ctx.fillRect(x - 58, y - 86, 116, 26); ctx.fillStyle = shut ? '#8c86a8' : '#e8483b'; ctx.fillRect(x - 56, y - 84, 112, 22);
+    text(B.name, x, y - 79, { size: 11, align: 'center', color: '#fff' });
+    if (shut) { ctx.fillStyle = '#2b2540'; ctx.fillRect(x - 32, y - 30, 64, 12); for (let i = 0; i < 6; i++) { ctx.fillStyle = i % 2 ? '#fff' : '#e8483b'; ctx.fillRect(x - 30 + i * 10, y - 28, 10, 8); } text('DONE!', x, y - 50, { size: 11, align: 'center', color: '#8be06a' }); }
+    else { const b = Math.sin(D.t * 0.12) * 4; ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#2b2540'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 11, y - 108 + b); ctx.lineTo(x + 11, y - 108 + b); ctx.lineTo(x, y - 93 + b); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  }
+  function drawCar(x, y, id, dir) { ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.fillStyle = 'rgba(43,37,64,.25)'; ctx.beginPath(); ctx.ellipse(0, 5, 24, 5, 0, 0, 7); ctx.fill(); if (dir < 0) ctx.scale(-1, 1); drawPodCar(0, 0, id); ctx.restore(); }
+  function render() {
+    const cx = Math.round(D.cx), cy = Math.round(D.cy), c = D.car, seen = o => o.x > cx - 70 && o.x < cx + VW + 70 && o.y > cy - 30 && o.y < cy + VH + 120;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false; ctx.drawImage(map, cx, cy, VW, VH, 0, 0, VW, VH);
+    ctx.save(); ctx.translate(-cx, -cy);
+    for (const p of D.puddles) { ctx.fillStyle = '#5fb4f0'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 22, 11, 0, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fillRect(p.x - 10, p.y - 4, 8, 2); }
+    for (const p of D.pads) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.fillStyle = '#e8483b'; ctx.fillRect(-22, -20, 44, 40); ctx.fillStyle = (D.t >> 3) % 2 ? '#ffd23f' : '#fff6c2';
+      for (const o of [-14, 0, 14]) for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * (o - 6), -12); ctx.lineTo(s * (o + 2), 0); ctx.lineTo(s * (o - 6), 12); ctx.lineTo(s * (o - 2), 12); ctx.lineTo(s * (o + 6), 0); ctx.lineTo(s * (o - 2), -12); if (s > 0) ctx.fill(); } ctx.restore(); }
+    for (const s of D.stars) if (!s.got && seen(s)) drawStar(s.x, s.y + Math.sin(D.t * 0.08 + s.x) * 2, 8, D.t * 0.05 + s.x, 1, true);
+    // everything that stands up, drawn from back to front
+    const things = trees.filter(seen).map(t => ({ y: t.y, f: () => drawFarTree(t.B, t.x, t.y - 6, t.r, t.i) }));
+    for (const g of GATES) if (seen(g)) things.push({ y: g.y - 4, f: () => drawGate(g) });
+    for (const k of D.cones) if (!k.hit || k.life > 0) things.push({ y: k.y, f: () => { ctx.save(); ctx.translate(k.x, k.y); ctx.rotate(k.a || 0); ctx.fillStyle = '#ff7a2c'; ctx.beginPath(); ctx.moveTo(-7, 4); ctx.lineTo(0, -14); ctx.lineTo(7, 4); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(-4, -5, 8, 3); ctx.restore(); } });
+    for (const o of D.cars) things.push({ y: o.y, f: () => { drawCar(o.x, o.y - (o.bump > 80 ? Math.sin((110 - o.bump) / 30 * Math.PI) * 14 : 0), o.id, o.flip ? -1 : 1); if (o.bump > 60) text('BEEP!', o.x, o.y - 52, { size: 8, align: 'center', color: '#ffd23f' }); } });
+    things.push({ y: HY + 10, f: () => { ctx.fillStyle = '#9d97b8'; ctx.fillRect(HX - 10, HY - 12, 20, 20); drawStar(HX, HY - 30, 20, 0, 1, true); } });
+    const bob = Math.hypot(c.vx, c.vy) > 0.5 ? Math.abs(Math.sin(D.t * 0.4)) * 1.5 : 0, sink = D.phase === 'enter' ? clamp((D.pt - 35) / 30, 0, 1) : 0;
+    things.push({ y: c.y, f: () => { ctx.globalAlpha = 1 - sink; drawCar(c.x, c.y - bob, settings.hero, c.dir); ctx.globalAlpha = 1; } });
+    things.sort((a, b) => a.y - b.y).forEach(o => o.f());
+    for (const q of D.parts) { ctx.globalAlpha = Math.min(1, q.life / 14); ctx.fillStyle = q.color; ctx.fillRect(q.x | 0, q.y | 0, 3, 3); } ctx.globalAlpha = 1;
+    ctx.restore();
+    // signs at the edge of the screen point to every world you can't see yet
+    if (D.phase === 'drive') for (const g of GATES) {
+      if (g.id === D.run.prevBiome) continue;
+      const sx = g.x - cx, sy = g.y - 40 - cy; if (sx > 10 && sx < VW - 10 && sy > 10 && sy < VH) continue;
+      const mx = VW / 2, my = VH / 2, k = Math.min((VW / 2 - 40) / Math.abs(sx - mx || 1), (VH / 2 - 44) / Math.abs(sy - my || 1)), x = mx + (sx - mx) * k, y = my + (sy - my) * k, a = Math.atan2(sy - my, sx - mx);
+      ctx.fillStyle = 'rgba(43,37,64,.8)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - 27, y - 9, 54, 18, 9) : ctx.rect(x - 27, y - 9, 54, 18); ctx.fill();
+      ctx.save(); ctx.translate(x + Math.cos(a) * 33, y + Math.sin(a) * 17); ctx.rotate(a); ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.moveTo(-4, -6); ctx.lineTo(6, 0); ctx.lineTo(-4, 6); ctx.fill(); ctx.restore();
+      text(g.short, x, y - 5, { size: 10, align: 'center', color: BIOMES[g.id].top[2] });
+    }
+    ctx.fillStyle = 'rgba(43,37,64,.7)'; ctx.beginPath(); const n = String(D.run.stars); ctx.roundRect ? ctx.roundRect(4, 4, 38 + n.length * 9, 24, 12) : ctx.rect(4, 4, 38 + n.length * 9, 24); ctx.fill();
+    drawStar(17, 16, 9, 0); text(n, 31, 8, { size: 15, color: '#ffd23f' });
+    text('LEVEL ' + D.run.level, VW - (isTouch ? 60 : 8), 7, { size: 11, align: 'right', color: '#8be06a' });
+    if (D.msg) text(D.msg.text, VW / 2, D.phase === 'enter' ? 62 : VH - 30, { size: D.phase === 'enter' ? 20 : 12, align: 'center', color: '#ffd23f' });
+    else if (D.t < 420) { text('Drive to the world you want!', VW / 2, VH - 34, { size: 13, align: 'center', color: '#ffd23f' });
+      text(isTouch ? 'Hold your finger where you want to go' : 'Arrow keys, or hold the mouse where you want to go', VW / 2, VH - 16, { size: 9, align: 'center' }); }
+    if (sink > 0) { ctx.fillStyle = `rgba(43,37,64,${sink})`; ctx.fillRect(0, 0, VW, VH); }
+  }
+  return { start, update, render,
+    key(code, down) { const k = KEYS[code]; if (!k) return false; held[k] = down; return true; },
+    point(e, move) { if (move && (!ptr || ptr.id !== e.pointerId)) return; const r = canvas.getBoundingClientRect(); ptr = { id: e.pointerId, x: (e.clientX - r.left) * VW / r.width, y: (e.clientY - r.top) * VH / r.height }; },
+    unpoint(e) { if (ptr && ptr.id === e.pointerId) ptr = null; },
+    release() { for (const k in held) held[k] = false; ptr = null; },
+    get data() { return D; }, GATES };
+})();
+
 function frame(ts) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (ts - last) / 1000 || 0); last = ts;
@@ -1549,19 +1836,23 @@ function frame(ts) {
     if (state === 'story') Story.render();
     return;
   }
+  if (state === 'drive' || (state === 'paused' && pausedFrom === 'drive')) {
+    if (state === 'drive') { acc += dt; let n = 0; while (acc >= 1 / 60 && n < 5 && state === 'drive') { Drive.update(); acc -= 1 / 60; n++; } } else acc = 0;
+    if (state !== 'play') { Drive.render(); return; }
+  }
   if (!G) { drawIdle(ts); return; }
   if (state === 'play' || state === 'dying' || state === 'outro' || state === 'ride') {
     acc += dt; let n = 0;
     while (acc >= 1 / 60 && n < 5) { update(); acc -= 1 / 60; n++; if (state !== 'play' && state !== 'dying' && state !== 'outro' && state !== 'ride') break; }
   } else acc = 0;
-  render();
+  render(); showJetButton();
 }
 function drawIdle(ts) { // attract backdrop behind the menu
   drawSky(ts * 0.03, false, BIOMES.meadow);
   ctx.fillStyle = '#5cc43f'; ctx.fillRect(0, 13 * T, VW, VH);
 }
 // exposed for automated testing
-window.__tcf = { get G() { return G; }, get state() { return state; }, step: n => { for (let i = 0; i < n; i++) update(); }, Story, generateLevel };
+window.__tcf = { get G() { return G; }, get state() { return state; }, step: n => { for (let i = 0; i < n; i++) state === 'drive' ? Drive.update() : update(); }, Story, Drive, generateLevel };
 
 // ---------------------------------------------------------------- UI
 function getBest() { const b = JSON.parse(localStorage.getItem('tcf-best') || 'null') || {}; return { levels: b.levels || 0, stars: b.stars || 0 }; }
@@ -1587,22 +1878,40 @@ function showMenu() {
   $('#version').textContent = 'Game version ' + GAME_VERSION;
   resize(); fitMenu();
 }
-function startGame(seed, run) {
+let pausedFrom = 'play';
+function openGame(driving) { // hide the menus and show the right touch controls
   Sound.init();
   saveSettings();
   $('#menu').classList.add('hidden'); $('#panel').classList.add('hidden');
   if (isTouch) $('#touch').classList.remove('hidden');
-  newGame(seed, run && Object.assign({}, run));
+  document.body.classList.toggle('driving', driving);
+  if (document.activeElement) document.activeElement.blur();
+}
+// the driving game: choose the next world by driving there
+function startDrive(run) {
+  openGame(true);
+  G = null; state = 'drive'; acc = 0; resize(); Drive.start(run); Music.start('drive');
+}
+function startGame(seed, run, world) {
+  openGame(false);
+  newGame(seed, run && Object.assign({}, run), world);
   state = 'play'; acc = 0; Music.start('level');
   resize();
 }
 function pauseGame() {
+  if (state !== 'paused') pausedFrom = state;
   state = 'paused';
+  if (pausedFrom === 'drive') {
+    Drive.release();
+    showPanel('Paused', '<div class="say">Which world will you drive to?</div>', [['▶ Keep driving', resumeGame],
+      [Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleMute, 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'pause', emoji: '😴' });
+    return;
+  }
   showPanel('Paused', `<div class="chips"><span class="chip c-blue">🏁 Level ${G.run.level}</span><span class="chip c-yellow">⭐ ${totalStars()}</span><span class="chip c-pink">❤️ ${G.lives} ${G.lives === 1 ? 'life' : 'lives'}</span></div>`, [
-    ['▶ Keep playing', resumeGame], ['🔄 Start this level again', () => startGame(G.seed, G.run), 'secondary'],
+    ['▶ Keep playing', resumeGame], ['🔄 Start this level again', () => startGame(G.seed, G.run, G.L.biome), 'secondary'],
     [Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleMute, 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'pause', emoji: '😴' });
 }
-function resumeGame() { $('#panel').classList.add('hidden'); state = 'play'; for (const k in keys) keys[k] = false; syncInput(); }
+function resumeGame() { $('#panel').classList.add('hidden'); state = pausedFrom; for (const k in keys) keys[k] = false; syncInput(); }
 function toggleMute() { Sound.muted = !Sound.muted; settings.muted = Sound.muted; saveSettings(); updateMuteLabels(); if (state === 'paused') pauseGame(); }
 function updateMuteLabels() { $('#mute-menu').textContent = Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on'; }
 function heroPic(id, scale = 3) {
@@ -1640,13 +1949,13 @@ function showGameOver() {
   Music.stop(); saveBest(G.run.level - 1, totalStars());
   const retry = Object.assign({}, G.run, { lives: START_LIVES });
   showPanel('Oh no! Game over', `<div class="say">Don't give up, you can do it!</div>` + stats(false),
-    [['🔄 Try level ' + G.run.level + ' again', () => startGame(G.seed, retry)], ['✨ New game', () => startGame(), 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'over', emoji: '😵' });
+    [['🔄 Try level ' + G.run.level + ' again', () => startGame(G.seed, retry, G.L.biome)], ['✨ New game', () => startDrive(), 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'over', emoji: '😵' });
 }
 function showWin() {
   saveBest(G.run.level, totalStars());
   const next = { level: G.run.level + 1, stars: totalStars(), lives: G.lives, squashed: G.run.squashed + G.squashed, prevBiome: G.L.biome };
   showPanel('Level ' + G.run.level + ' complete!', `<div class="say">Hooray! You beat ${BOSSES[G.L.bossKind].name}!</div>` + stats(true),
-    [['▶ Next level!', () => startGame(null, next)], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'win', emoji: '🎉' });
+    [['🚗 Drive to the next world!', () => startDrive(next)], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'win', emoji: '🎉' });
 }
 // Full screen: Android and computers use the fullscreen API. iPhone Safari has none, so we show
 // how to Add to Home Screen instead (the manifest then opens the game with no browser bar).
@@ -1716,7 +2025,7 @@ function buildMenu() {
     b.addEventListener('click', () => { settings.enabled[id] = settings.enabled[id] === false; saveSettings(); refresh(); });
     refresh(); bad.appendChild(b);
   }
-  $('#play').addEventListener('click', () => startGame());
+  $('#play').addEventListener('click', () => startDrive());
   $('#story-btn').addEventListener('click', () => { Sound.init(); $('#menu').classList.add('hidden'); Story.start(showMenu); });
   $('#mute-menu').addEventListener('click', () => { Sound.init(); toggleMute(); });
   updateMuteLabels();

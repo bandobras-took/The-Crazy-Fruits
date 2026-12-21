@@ -43,8 +43,14 @@ async function openMenu(viewport = { width: 960, height: 544 }, extra = {}) {
   await page.waitForSelector('#menu:not(.hidden)');
   return { page, errors };
 }
-async function startPlaying(page) {
+async function startPlaying(page, world = 'meadow') {
   await page.click('#play', { force: true }); // force: the Play button gently pulses
+  await driveTo(page, world);
+}
+// In the driving game: puts the car next to a world's gate and rolls in.
+async function driveTo(page, world) {
+  await page.waitForFunction(() => window.__tcf.state === 'drive');
+  await page.evaluate(w => { const D = __tcf.Drive, g = D.GATES.find(g => g.id === w); Object.assign(D.data.car, { x: g.x, y: g.y + 20, vx: 0, vy: 0 }); }, world);
   await page.waitForFunction(() => window.__tcf.state === 'play');
 }
 // Clicks a button on the pop-up panel once its pop-in animation has finished.
@@ -183,6 +189,46 @@ await test('500 random levels are all fair: worlds, bosses, jumps and spiky badd
   await page.close();
 });
 
+await test('the game starts with a drive: steering with the keys reaches the chosen world', async () => {
+  const { page, errors } = await openMenu();
+  await page.click('#play', { force: true });
+  await page.waitForFunction(() => window.__tcf.state === 'drive');
+  const world = await page.evaluate(() => { // follow the road to Candy Land by pressing arrow keys
+    const T = __tcf, D = T.Drive, road = D.GATES.find(g => g.id === 'candy').road, key = (c, on) => dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code: c }));
+    let i = 4;
+    for (let n = 0; n < 3000 && T.state === 'drive'; n++) {
+      const c = D.data.car, q = road[i]; if (Math.hypot(q.x - c.x, q.y - c.y) < 40 && i < road.length - 1) i++;
+      key('ArrowRight', q.x - c.x > 8); key('ArrowLeft', q.x - c.x < -8); key('ArrowDown', q.y - c.y > 8); key('ArrowUp', q.y - c.y < -8);
+      T.step(1);
+    }
+    return T.state === 'play' ? T.G.L.biome : T.state;
+  });
+  assert(world === 'candy', 'expected to arrive in candy, got ' + world);
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('the other fruit cars drive smoothly and never jump across the map', async () => {
+  const { page } = await openMenu();
+  await page.click('#play', { force: true });
+  await page.waitForFunction(() => window.__tcf.state === 'drive');
+  const max = await page.evaluate(() => { const T = __tcf, cars = T.Drive.data.cars; let max = 0, was = cars.map(c => [c.x, c.y]);
+    for (let i = 0; i < 7200; i++) { T.step(1); cars.forEach((c, j) => { max = Math.max(max, Math.hypot(c.x - was[j][0], c.y - was[j][1])); was[j] = [c.x, c.y]; }); }
+    return max; });
+  assert(max < 6, `a fruit car jumped ${Math.round(max)} pixels in one frame`);
+  await page.close();
+});
+
+await test('the driving game can be paused and carried on', async () => {
+  const { page } = await openMenu();
+  await page.click('#play', { force: true });
+  await page.waitForFunction(() => window.__tcf.state === 'drive');
+  await page.keyboard.press('KeyP');
+  await clickPanelButton(page, 0);
+  await page.waitForFunction(() => window.__tcf.state === 'drive');
+  await page.close();
+});
+
 await test('pausing shows the pause menu and Keep playing carries on', async () => {
   const { page, errors } = await openMenu();
   await startPlaying(page);
@@ -191,6 +237,49 @@ await test('pausing shows the pause menu and Keep playing carries on', async () 
   assert((await page.textContent('#panel-title')) === 'Paused', 'pause title missing');
   await clickPanelButton(page, 0);
   await page.waitForFunction(() => window.__tcf.state === 'play');
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('the jet pack can get over a staircase that reaches the top of the screen', async () => {
+  const { page } = await openMenu();
+  await startPlaying(page);
+  await page.evaluate(() => { const G = __tcf.G, L = G.L, p = G.player, set = (x, y, t) => { L.grid[y * L.stride + x] = t; };
+    L.enemies = []; L.plats = [];
+    for (let x = 20; x < 60; x++) for (let y = 0; y < 17; y++) set(x, y, y >= 5 ? 1 : 0);
+    for (let i = 1; i <= 4; i++) for (let h = 1; h <= i; h++) set(30 + i, 5 - h, 5);
+    p.x = 29 * 16; p.y = 5 * 16 - p.h; p.vx = p.vy = 0; p.inv = 99999;
+    G.jetDone = true; G.jet = { phase: 'on', t: 0, x: 0, y: 0, wait: 0, fire: false }; });
+  await page.keyboard.down('Space'); await page.keyboard.down('ArrowRight');
+  await step(page, 240);
+  await page.keyboard.up('Space'); await page.keyboard.up('ArrowRight');
+  const x = await page.evaluate(() => __tcf.G.player.x / 16);
+  assert(x > 36, 'the hero got stuck at tile ' + x.toFixed(1));
+  await page.close();
+});
+
+await test('25 stars flash up a button for a jet pack that flies while jump is held and leaves before the boss', async () => {
+  const { page, errors } = await openMenu();
+  await startPlaying(page);
+  await page.evaluate(() => { __tcf.G.stars = 24; });
+  await page.waitForTimeout(100);
+  assert(!(await page.isVisible('#jet-btn')), 'the jet pack button came before 25 stars');
+  await page.evaluate(() => { __tcf.G.stars = 25; __tcf.G.player.inv = 99999; });
+  await page.waitForSelector('#jet-btn', { state: 'visible' });
+  await step(page, 60);
+  assert(await page.evaluate(() => !__tcf.G.jet), 'the jet pack should wait for the button');
+  await page.click('#jet-btn', { force: true }); // force: the button pulses
+  await page.waitForSelector('#jet-btn', { state: 'hidden' });
+  await step(page, 60);
+  assert(await page.evaluate(() => __tcf.G.jet && __tcf.G.jet.phase === 'on'), 'the jet pack did not attach');
+  await page.keyboard.down('Space');
+  await step(page, 90);
+  const y = await page.evaluate(() => __tcf.G.player.y);
+  await page.keyboard.up('Space');
+  assert(y < 60 && y >= 0, 'holding jump should fly to the top of the screen, but y is ' + y);
+  await page.evaluate(() => { const G = __tcf.G; G.player.x = G.L.cps.find(c => c.boss).x + 1; });
+  await step(page, 90);
+  assert(await page.evaluate(() => !__tcf.G.jet), 'the jet pack should leave before the boss');
   assert(errors.length === 0, errors.join(' | '));
   await page.close();
 });
@@ -251,6 +340,11 @@ await test('beating the boss leads to the pod cars, the win screen and a new wor
   assert(title === 'Level 1 complete!', 'win screen title was: ' + title);
   assert(await page.locator('.rating span').count() === 3, 'star rating missing');
   await clickPanelButton(page, 0);
+  await page.waitForFunction(() => window.__tcf.state === 'drive');
+  await page.evaluate(w => { const D = __tcf.Drive, g = D.GATES.find(g => g.id === w); Object.assign(D.data.car, { x: g.x, y: g.y + 20 }); }, world1);
+  await step(page, 120);
+  assert(await page.evaluate(() => window.__tcf.state === 'drive'), 'the world just played should be closed');
+  await driveTo(page, 'desert');
   try { await page.waitForFunction(() => window.__tcf.state === 'play' && __tcf.G.run.level === 2, null, { timeout: 5000 }); }
   catch (e) { throw new Error('level 2 did not start: ' + JSON.stringify(await page.evaluate(() => [window.__tcf.state, __tcf.G && __tcf.G.run.level, document.querySelector('#panel').className, document.querySelector('#panel-title').textContent]))); }
   const world2 = await page.evaluate(() => __tcf.G.L.biome);

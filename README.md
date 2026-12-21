@@ -76,7 +76,7 @@ You can switch any baddie type **off** on the start menu. There are never more t
 
 ## 🌍 Five worlds
 
-Every level happens in a world picked at random, and you never get the same one twice in a row:
+**You choose the world by driving there!** The game starts with a drive in your fruit car, and after every boss you drive on to the next one. Follow the signs, grab stars, hit the boost pads and splash through the puddles, then roll through the gate of the world you want. Steer with the arrow keys, or hold your finger (or the mouse) where you want to go. The world you just played is closed until next time.
 
 <p align="center"><img src="docs/img/worlds.png" alt="Sunny Meadow, Sandy Desert, Snowy Peaks, Candy Land and Jungle Jumble" width="720"></p>
 
@@ -103,7 +103,7 @@ Beat them by **jumping on their head**, or by **jumping on the lever of the gum 
 
 <p align="center"><img src="docs/img/boss-gum.png" alt="Firing the gum shooter at The Mauve Wizard" width="620"></p>
 
-When the boss is beaten, grab the big star. Then the pod cars roll in, you hop into the empty one, and everyone drives off to the next level. **gogogo!**
+When the boss is beaten, grab the big star. Then the pod cars roll in, you hop into the empty one, and everyone drives off. Next you drive to the world you want to play! **gogogo!**
 
 <p align="center"><img src="docs/img/drive-off.png" alt="Driving off in the pod cars" width="620"></p>
 
@@ -113,12 +113,15 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 
 | | PC | Phone / tablet |
 |---|---|---|
+| Drive the car | Arrow keys or W A S D, or hold the mouse where you want to go | Hold your finger where you want to go |
 | Move | ← → arrow keys, or A / D | ◀ ▶ buttons, bottom left |
 | Jump | Space, W, ↑ or Z | **JUMP** button, bottom right |
+| Jet pack (at 25 stars) | Click the flashing button or press Enter, then hold jump to fly | Tap the flashing button, then hold **JUMP** to fly |
 | Pause | P or Esc | ❚❚ button, top right |
 | Full screen | ⛶ button on the menu | ⛶ button on the menu |
 
 - **Collect stars ⭐** from the air and from star blocks (bump them from underneath). Every **50 stars** gives you an extra life.
+- **Jet pack 🚀:** collect **25 stars in one level** and a button flashes up. Hit it (or press Enter) and a jet pack swooshes in and clips onto your back. **Hold jump to fly!** It zooms off by itself just before the boss.
 - You have **3 hearts** and **3 lives**. Falling down a hole loses a life.
 - **4 checkpoints** in every level (at ¼, ½, ¾ and just before the boss) mean you never go back far.
 - **Every level is randomly made.** It has pits, stairs, tree stumps, floating clouds, platforms that slide and lifts that go up. Each level is a little harder than the last.
@@ -131,12 +134,12 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 ## 🛠 For grown-ups
 
 - It's plain **HTML, CSS and JavaScript** with no build step and no libraries, hosted on **GitHub Pages** straight from the `main` branch.
-- `index.html` is the page. `manifest.webmanifest`, `icons/` and the service worker `sw.js` make it installable and playable offline (network first, so online players always get the newest version). `css/style.css` holds the menus and touch buttons. `js/game.js` is the whole game: levels, physics, baddies, bosses, story and sound.
+- `index.html` is the page. `manifest.webmanifest`, `icons/` and the service worker `sw.js` make it installable and playable offline (network first, so online players always get the newest version). `css/style.css` holds the menus and touch buttons. `js/game.js` is the whole game: levels, physics, the driving map, baddies, bosses, story and sound.
 - `assets/` has Elena's sprite sheets (24×32 frames for heroes and baddies, 32×48 for bosses).
 - `docs/img/` has the pictures in this README.
 - **Versions:** bump `GAME_VERSION` in `js/game.js`. When it reaches `main`, the *Release game version* workflow tags it and publishes a GitHub Release, which updates the badge.
-- To play it on your own computer, run `python -m http.server` in this folder and open <http://localhost:8000>.
-- **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the five worlds, the gum factory ride, the boss fight, the pod-car ending and game over. They also run on GitHub after every change (see the Actions tab).
+- To play it on your own computer: on **Windows**, double-click `play-local.cmd` (nothing to install; close its window to stop). Anywhere else, run `python -m http.server` in this folder. Then open <http://localhost:8000>.
+- **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the driving map, the five worlds, the jet pack, the gum factory ride, the boss fight, the pod-car ending and game over. They also run on GitHub after every change (see the Actions tab).
 
 <div align="center">
 
