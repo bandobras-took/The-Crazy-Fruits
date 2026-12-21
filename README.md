@@ -12,6 +12,17 @@ Play straight away in any modern browser on a PC, phone or tablet, or install it
 
 <img src="docs/img/gameplay.png" alt="Running through a level collecting stars" width="720">
 
+### ✨ New in the game
+
+<table>
+<tr>
+<td align="center" width="50%"><img src="docs/img/driving.png" alt="Driving a fruit car to the gate of Candy Land" width="400"><br>🚗 <b>Drive your fruit car</b><br>Drive to the world you want at the start, and again after every boss.</td>
+<td align="center" width="50%"><img src="docs/img/jetpack.png" alt="Strawberry flying over the clouds with a jet pack" width="400"><br>🚀 <b>Fly with a jet pack</b><br>Collect 25 stars in a level, hit the flashing button and hold jump to fly!</td>
+</tr>
+</table>
+
+☁️ Clouds and platforms are **wider**, and the bosses are **smaller** and easier to jump on.
+
 </div>
 
 ## 📲 Install it like an app
