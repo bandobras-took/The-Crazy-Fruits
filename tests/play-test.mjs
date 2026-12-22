@@ -1,5 +1,6 @@
 // Automated play-tests for The Crazy Fruits.
 // Run with:  npm test   (or: node tests/play-test.mjs)
+// Only some of them:  npm test -- zoo   (runs the tests with "zoo" in their name; any regular expression works)
 // They start a tiny web server, open the game in a headless browser and check
 // that the menus, worlds, boss fight and level ending all still work.
 import http from 'node:http';
@@ -25,7 +26,9 @@ const URL_ = `http://localhost:${server.address().port}/`;
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 let failed = 0, passed = 0;
+const only = process.argv[2] && new RegExp(process.argv[2]);
 async function test(name, fn) {
+  if (only && !only.test(name)) return;
   try { await fn(); passed++; console.log('  ✓ ' + name); }
   catch (e) { failed++; console.log('  ✗ ' + name + '\n      ' + (e && e.message || e).split('\n').join('\n      ')); }
 }
@@ -57,7 +60,11 @@ async function driveTo(page, world) {
 async function clickPanelButton(page, n = 0) {
   await page.waitForSelector('#panel:not(.hidden)');
   await page.waitForFunction(() => document.querySelector('.panel-inner').getAnimations().every(a => a.playState !== 'running'));
-  await page.click(`#panel-buttons button >> nth=${n}`, { force: true }); // force: the main button gently pulses
+  // force: the main button gently pulses. A click can miss while the panel is still popping in, so try again if it is still open.
+  for (let i = 0; i < 4 && await page.evaluate(() => !document.querySelector('#panel').classList.contains('hidden')); i++) {
+    await page.click(`#panel-buttons button >> nth=${n}`, { force: true, timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(150);
+  }
 }
 // Runs the game forward n frames (60 frames = 1 second), quicker than waiting.
 const step = (page, n) => page.evaluate(n => window.__tcf.step(n), n);
@@ -461,6 +468,108 @@ await test('littlies mode: at 25 stars the jet pack clips on by itself, flies, a
   await page.evaluate(() => { const G = __tcf.G; G.player.x = G.L.cps.find(c => c.boss).x + 1; });
   await step(page, 90);
   assert(await page.evaluate(() => !__tcf.G.jet), 'the jet pack should leave before the boss');
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+// ---------------------------------------------------------------- the petting zoo
+async function openZoo(littlies, viewport, extra) {
+  const o = await openMenu(viewport, extra);
+  if (littlies) await o.page.click('#littlies');
+  await o.page.click('#play', { force: true });
+  await o.page.waitForFunction(() => window.__tcf.state === 'drive');
+  await o.page.evaluate(() => { const D = __tcf.Drive, g = D.GATES.find(g => g.id === 'farm'); D.data.run.prevBiome = 'candy'; Object.assign(D.data.car, { x: g.x, y: g.y - 30, vx: 0, vy: 0 }); });
+  await o.page.waitForFunction(() => window.__tcf.state === 'farm');
+  // stand next to an animal, with or without some food
+  o.standBy = (kind, food) => o.page.evaluate(([kind, food]) => { const { G, Farm } = __tcf, a = Farm.data.animals.find(a => a.kind === kind);
+    G.player.x = a.x - 27; G.player.vx = 0; Farm.data.food = food; __tcf.step(1); return Farm.data.animals.indexOf(a); }, [kind, food || null]);
+  return o;
+}
+
+await test('petting zoo: the wheel gives the food it stops on, and every food turns up', async () => {
+  const { page, errors } = await openZoo();
+  await page.evaluate(() => { __tcf.G.player.x = __tcf.Farm.WHEEL - 7; __tcf.step(1); });
+  await page.keyboard.press('KeyE');
+  assert(await page.evaluate(() => __tcf.Farm.data.wheel.t > 0), 'the E key did not spin the wheel');
+  const r = await page.evaluate(() => { const T = __tcf, F = T.Farm, got = new Set(), wrong = [];
+    for (let i = 0; i < 80; i++) { T.step(260); const w = F.data.wheel, S = Math.PI * 2 / 6, turn = (-Math.PI / 2 - w.a) / S, under = F.FOODS[((Math.round(turn) % 6) + 6) % 6];
+      if (!F.data.food || under !== F.data.food) wrong.push(under + ' / ' + F.data.food); got.add(F.data.food); F.act(); }
+    return { got: [...got], wrong }; });
+  assert(!r.wrong.length, 'wheel and food differ: ' + r.wrong.slice(0, 3).join(', '));
+  assert(r.got.length === 6, 'only these foods turned up: ' + r.got.join(', '));
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('petting zoo: all six animals eat their own food and spit out the wrong one', async () => {
+  const { page, errors, standBy } = await openZoo();
+  const kinds = await page.evaluate(() => Object.entries(__tcf.Farm.KINDS).map(([k, v]) => [k, v.food]));
+  assert(kinds.map(k => k[0]).sort().join() === 'chicken,cow,duck,horse,pig,sheep', 'animals: ' + kinds.join(' '));
+  for (const [i, [kind, food]] of kinds.entries()) {
+    let id = await standBy(kind, kinds[(i + 1) % 6][1]);
+    await page.keyboard.press('KeyE'); await step(page, 70);
+    let s = await page.evaluate(id => ({ a: __tcf.Farm.data.animals[id].state, splat: !!__tcf.Farm.data.splat, food: __tcf.Farm.data.food }), id);
+    assert(s.a === 'spit' && s.splat && !s.food, `${kind} should spit out the wrong food: ` + JSON.stringify(s));
+    await step(page, 250);
+    id = await standBy(kind, food); const stars = await page.evaluate(() => __tcf.G.stars);
+    await page.keyboard.press('KeyE'); await step(page, 60);
+    s = await page.evaluate(id => ({ a: __tcf.Farm.data.animals[id].state, splat: !!__tcf.Farm.data.splat, stars: __tcf.G.stars }), id);
+    assert(s.a === 'happy' && !s.splat && s.stars === stars + 3, `${kind} should like ${food}: ` + JSON.stringify(s));
+    await step(page, 100);
+  }
+  await page.waitForTimeout(100);
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('petting zoo: with empty hands the button pets, on a phone too, and does not sit on the other buttons', async () => {
+  for (const [w, h] of [[740, 360], [390, 844]]) {
+    const { page, errors, standBy } = await openZoo(false, { width: w, height: h }, { hasTouch: true, isMobile: true });
+    const id = await standBy('sheep');
+    await page.waitForFunction(() => document.querySelector('#act-btn').textContent.includes('PET'));
+    const hit = await page.evaluate(() => { const box = s => document.querySelector(s).getBoundingClientRect(), a = box('#act-btn');
+      return ['#jump-btn', '#pad', '#pause-btn'].filter(s => { const b = box(s); return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; }); });
+    assert(!hit.length, `${w}x${h}: the button overlaps ${hit}`);
+    await page.tap('#act-btn');
+    assert(await page.evaluate(id => __tcf.Farm.data.animals[id].state === 'pet', id), 'the sheep was not petted');
+    assert(errors.length === 0, errors.join(' | '));
+    await page.close();
+  }
+});
+
+await test('petting zoo: jump on a horse to ride it, jump again to get off, and pause works', async () => {
+  const { page, errors } = await openZoo();
+  await page.evaluate(() => { const { G, Farm } = __tcf; G.player.x = Farm.data.animals.find(a => a.kind === 'horse').x - 40; __tcf.step(1); });
+  const riding = () => page.evaluate(() => !!__tcf.Farm.data.ride);
+  await page.keyboard.down('ArrowRight'); await page.keyboard.down('Space');
+  for (let i = 0; i < 60 && !await riding(); i++) await step(page, 1);
+  await page.keyboard.up('Space');
+  assert(await riding(), 'jumping on the horse did not start a ride');
+  const x = await page.evaluate(() => __tcf.Farm.data.ride.x); await step(page, 60);
+  assert(await page.evaluate(() => __tcf.Farm.data.ride.x) > x + 100, 'the horse did not go anywhere');
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('KeyP');
+  assert(await page.evaluate(() => __tcf.state) === 'paused', 'did not pause');
+  await clickPanelButton(page, 0);
+  await page.waitForFunction(() => __tcf.state === 'farm');
+  await page.keyboard.press('Space'); await step(page, 60);
+  assert(!await riding() && await page.evaluate(() => __tcf.G.player.onGround), 'did not get off the horse');
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+for (const littlies of [false, true]) await test(`petting zoo: walking to the right-hand end goes back to driving${littlies ? ' (littlies mode)' : ''}`, async () => {
+  const { page, errors } = await openZoo(littlies);
+  await page.keyboard.down('ArrowRight');
+  const r = await page.evaluate(() => { const T = __tcf; let n = 0; for (; n < 2400 && T.state === 'farm'; n++) T.step(1); const d = T.Drive.data; return { n, state: T.state, run: d.run }; });
+  await page.keyboard.up('ArrowRight');
+  assert(r.state === 'drive', 'did not get back to driving: ' + JSON.stringify(r));
+  assert(r.n < 1200, `it took ${r.n} frames, which is not short`);
+  assert(r.run.level === 1 && r.run.lives === 3 && r.run.prevBiome === 'candy', 'a zoo visit should not change the level, lives or last world: ' + JSON.stringify(r.run));
+  await step(page, 400);
+  assert(await page.evaluate(() => __tcf.state) === 'drive', 'the car rolled back into the zoo by itself');
+  await driveTo(page, 'meadow');
+  assert(!(await page.isVisible('#act-btn')), 'the zoo button is still showing in a normal level');
   assert(errors.length === 0, errors.join(' | '));
   await page.close();
 });

@@ -57,6 +57,9 @@ const BIOMES = {
     decor: ['palm', 'fern', 'fern', 'bush', 'flower', 'mushroom', 'palm'] },
 };
 const BIOME_IDS = Object.keys(BIOMES);
+// The petting zoo looks like a world on the map but has its own rules (see Farm), so it is never picked for a normal level.
+BIOMES.farm = Object.assign({}, BIOMES.meadow, { name: 'Petting Zoo', sky: ['#6cc0f5', '#c4e9ff', '#fff6dc'], hill1: '#c4e08a', hill2: '#a4d068',
+  top: ['#84cc4a', '#5a9f34', '#b4e87a'], dirt: ['#b07a45', '#93602f', '#c99560'] });
 const biome = () => BIOMES[(G && G.L.biome) || 'meadow'];
 
 // ---------------------------------------------------------------- helpers
@@ -87,7 +90,7 @@ function resize() {
 // ---------------------------------------------------------------- images
 const IMG = {};
 const ASSET_V = 17; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v23';
+const GAME_VERSION = 'v24';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -162,6 +165,9 @@ const Music = {
              67,0,71,0,74,0,71,0, 79,0,77,0,74,0,0,0, 76,0,79,0,84,0,79,0, 76,0,74,0,72,0,0,0],
       bass: [48,0,55,0,48,0,55,0, 48,0,55,0,48,0,55,0, 53,0,60,0,53,0,60,0, 53,0,60,0,53,0,60,0,
              55,0,50,0,55,0,50,0, 55,0,50,0,55,0,50,0, 48,0,55,0,48,0,55,0, 48,0,55,0,48,0,43,0] },
+    farm: { step: 0.3, // Old MacDonald (traditional)
+      mel:  [67,67,67,62,64,64,62,0, 71,71,69,69,67,0,0,62, 67,67,67,62,64,64,62,0, 71,71,69,69,67,0,0,0],
+      bass: [43,0,50,0,48,0,43,0, 43,0,50,0,43,0,0,0, 43,0,50,0,48,0,43,0, 43,0,50,0,43,0,0,0] },
     story: { step: 0.2,
       mel:  [76,0,79,0,81,0,79,76, 74,0,72,0,74,0,0,0, 76,0,79,0,84,0,81,79, 76,0,74,0,72,0,0,0],
       bass: [48,0,0,0,52,0,0,0, 43,0,0,0,47,0,0,0, 45,0,0,0,48,0,0,0, 43,0,0,0,48,0,0,0] },
@@ -186,6 +192,7 @@ const Music = {
 };
 
 // ---------------------------------------------------------------- input
+const canPause = () => state === 'play' || state === 'drive' || state === 'farm';
 const input = { left: false, right: false, jump: false, jumpBuf: 0 };
 const keys = {};
 const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
@@ -206,21 +213,23 @@ addEventListener('keydown', e => {
     keys[e.code] = true; syncInput();
   }
   if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
-    if (state === 'play' || state === 'drive') pauseGame(); else if (state === 'paused') resumeGame();
+    if (canPause()) pauseGame(); else if (state === 'paused') resumeGame();
   }
   if (e.code === 'Enter' && state === 'play' && jetReady()) { e.preventDefault(); callJet(); }
+  if (state === 'farm' && !e.repeat && ['KeyE', 'KeyX', 'Enter'].includes(e.code)) { e.preventDefault(); Farm.act(); }
   if (e.code === 'Enter' && state === 'menu') { e.preventDefault(); startDrive(); }
   if ((e.code === 'Enter' || e.code === 'Space') && state === 'intro') { e.preventDefault(); $('#start-story').click(); }
 });
 addEventListener('keyup', e => { Drive.key(e.code, false); if (KEYMAP[e.code]) { keys[e.code] = false; syncInput(); } });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; syncInput(); if (state === 'play' || state === 'drive') pauseGame(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && (state === 'play' || state === 'drive')) pauseGame(); });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; syncInput(); if (canPause()) pauseGame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && canPause()) pauseGame(); });
 // driving: hold a finger (or the mouse button) where the car should go
 canvas.addEventListener('pointerdown', e => { if (state === 'drive') { e.preventDefault(); Drive.point(e); } });
 addEventListener('pointermove', e => Drive.point(e, true));
 for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => Drive.unpoint(e));
 
 $('#jet-btn').addEventListener('pointerdown', e => { e.preventDefault(); callJet(); });
+$('#act-btn').addEventListener('pointerdown', e => { e.preventDefault(); if (state === 'farm') Farm.act(); });
 const isTouch = ('ontouchstart' in window) || matchMedia('(pointer: coarse)').matches;
 if (isTouch) document.body.classList.add('touch');
 function setupTouch() {
@@ -240,8 +249,8 @@ function setupTouch() {
   jb.addEventListener('touchstart', e => { e.preventDefault(); touchState.jump = true; input.jumpBuf = 8; jb.classList.add('on'); syncInput(); }, { passive: false });
   const up = e => { e.preventDefault(); touchState.jump = false; jb.classList.remove('on'); syncInput(); };
   jb.addEventListener('touchend', up, { passive: false }); jb.addEventListener('touchcancel', up, { passive: false });
-  $('#pause-btn').addEventListener('touchstart', e => { e.preventDefault(); if (state === 'play' || state === 'drive') pauseGame(); }, { passive: false });
-  $('#pause-btn').addEventListener('click', () => { if (state === 'play' || state === 'drive') pauseGame(); });
+  $('#pause-btn').addEventListener('touchstart', e => { e.preventDefault(); if (canPause()) pauseGame(); }, { passive: false });
+  $('#pause-btn').addEventListener('click', () => { if (canPause()) pauseGame(); });
 }
 
 // ---------------------------------------------------------------- settings
@@ -434,7 +443,7 @@ function generateLevel(seed, kinds, level = 1, prevBiome = null, chosen = null, 
 const TILES = {};
 function mk(w, h, fn) { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d')); return c; }
 function buildTiles() {
-  for (const id of BIOME_IDS) {
+  for (const id of Object.keys(BIOMES)) {
     const B = BIOMES[id], [d0, d1, d2] = B.dirt, [t0, t1, t2] = B.top;
     const dirt = (g) => { g.fillStyle = d0; g.fillRect(0, 0, 16, 16); g.fillStyle = d1;
       [[2, 3], [9, 6], [5, 11], [12, 13], [13, 2], [1, 14]].forEach(([a, b]) => g.fillRect(a, b, 2, 2)); g.fillStyle = d2; g.fillRect(6, 1, 2, 1); g.fillRect(11, 9, 2, 1);
@@ -480,7 +489,7 @@ function newGame(seed, run, world) {
   const hero = HEROES.find(h => h.id === settings.hero) || HEROES[0];
   const kinds = Object.keys(MINIONS).filter(k => settings.enabled[k]);
   seed = seed == null ? (Math.random() * 1e9) | 0 : seed;
-  const L = generateLevel(seed, kinds, run.level, run.prevBiome, world, settings.littlies);
+  const L = world === 'farm' ? Farm.level() : generateLevel(seed, kinds, run.level, run.prevBiome, world, settings.littlies);
   G = { L, seed, hero, run, littlies: settings.littlies, stars: 0, squashed: 0, lives: run.lives, frame: 0, time: 0,
     cam: 0, parts: [], pops: [], texts: [], bumps: [], projs: [], boss: null, trophy: null,
     arena: false, bossDone: false, banner: 0, msg: null, shake: 0, nextLifeAt: (Math.floor(run.stars / 50) + 1) * 50,
@@ -561,6 +570,7 @@ function update() {
   if (state === 'dying') { if (G.jet) G.jet.fire = false; updateDying(); updateFx(); return; }
   if (state === 'outro') { updateOutro(); return; }
   if (state === 'ride') { updateRide(); return; }
+  if (state === 'farm') { Farm.update(); return; }
   G.time++;
   updatePlatforms();
   updatePlayer();
@@ -1260,6 +1270,7 @@ function text(str, x, y, opt = {}) {
   ctx.fillStyle = opt.color || '#fff'; ctx.fillText(str, x, y);
 }
 function render() {
+  if (G.L.farm) { Farm.render(); return; }
   ctx.imageSmoothingEnabled = false;
   const L = G.L;
   let cam = Math.round(G.cam);
@@ -1423,7 +1434,7 @@ function drawPlayer() {
   else f = (G.frame >> 5) % 2;
   if (G.jet && G.jet.phase === 'on') { const s = jetSpot(p); drawJetPack(s.x, s.y, G.jet.fire); } // behind the hero
   drawFrame(IMG[hero.id], f, 24, 32, p.x + p.w / 2, p.y + p.h + (hero.h < 28 ? 0 : 1) + (32 - 32), (p.whackT ? p.whackDir : p.facing) < 0);
-  if (G.littlies && state !== 'ride' && state !== 'outro') drawHockeyStick(p);
+  if (G.littlies && !G.L.farm && state !== 'ride' && state !== 'outro') drawHockeyStick(p);
 }
 // a small pink field hockey stick: carried with its hooked end near the ground, swung over and down when it whacks
 function drawHockeyStick(p) {
@@ -1441,14 +1452,17 @@ function drawHockeyStick(p) {
   ctx.restore();
 }
 function fmtTime(fr) { const s = Math.floor(fr / 60); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
-function drawHUD() {
-  const p = G.player;
+function drawStarCount() {
   // star counter: big and bouncy
   const pulse = G.starPulse > 0 ? 1 + Math.sin(G.starPulse / 14 * Math.PI) * 0.35 : 1;
   ctx.fillStyle = 'rgba(43,37,64,.7)'; ctx.beginPath(); const pw = 38 + String(totalStars()).length * 9; ctx.roundRect ? ctx.roundRect(4, 4, pw, 24, 12) : ctx.rect(4, 4, pw, 24); ctx.fill();
   ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.save(); ctx.translate(17, 16); ctx.scale(pulse, pulse); drawStar(0, 0, 9, Math.sin(G.frame * 0.05) * 0.3, 1, true); ctx.restore();
   text(String(totalStars()), 31, 8, { size: 15, color: G.starPulse > 0 ? '#fff6c2' : '#ffd23f' });
+}
+function drawHUD() {
+  const p = G.player;
+  drawStarCount();
   if (!G.littlies) { // littlies can't get hurt, so no hearts or lives to count
     for (let i = 0; i < MAX_HEARTS; i++) drawHeart(8 + i * 16, 33, i < p.hearts);
     ctx.drawImage(IMG[G.hero.id], 0, 0, 24, 32, 6, 49, 12, 16);
@@ -1745,6 +1759,7 @@ const Drive = (() => {
     { id: 'candy',  short: 'Candy',  x: 1530, y: 280, bx: 1230, by: 240 },
     { id: 'desert', short: 'Desert', x: 270, y: 900, bx: 540, by: 960 },
     { id: 'jungle', short: 'Jungle', x: 1530, y: 900, bx: 1260, by: 960 },
+    { id: 'farm',   short: 'Zoo',    x: 900, y: 905, bx: 820, by: 730 }, // last: the fruit traffic only uses the first 5 roads
   ];
   const STEPS = 48, dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
   for (const g of GATES) { g.road = [];
@@ -1786,7 +1801,10 @@ const Drive = (() => {
   function start(run) {
     if (!map) buildMap();
     run = Object.assign({ level: 1, stars: 0, lives: START_LIVES, squashed: 0 }, run);
-    const from = GATES.find(g => g.id === run.prevBiome), p = from ? from.road[STEPS - 10] : { x: HX, y: HY + 62 };
+    const from = GATES.find(g => g.id === (run.from || run.prevBiome));
+    // the zoo stays open, so start far enough back that its gate doesn't pull the car straight in again
+    const p = !from ? { x: HX, y: HY + 62 } : from.id === 'farm' ? from.road[STEPS - 22] : from.road[STEPS - 10];
+    delete run.from;
     D = { run, t: 0, phase: 'drive', pt: 0, to: null, msg: null, parts: [], boost: 0, wet: 0, honk: 0, onRoad: true,
       car: { x: p.x, y: p.y, vx: 0, vy: 0, dir: from && from.x < HX ? 1 : from ? -1 : 1 }, stars: [], pads: [], puddles: [], cones: [], cars: [] };
     for (const g of GATES) {
@@ -1891,7 +1909,7 @@ const Drive = (() => {
     for (const s of D.stars) if (!s.got && seen(s)) drawStar(s.x, s.y + Math.sin(D.t * 0.08 + s.x) * 2, 8, D.t * 0.05 + s.x, 1, true);
     // everything that stands up, drawn from back to front
     const things = trees.filter(seen).map(t => ({ y: t.y, f: () => drawFarTree(t.B, t.x, t.y - 6, t.r, t.i) }));
-    for (const g of GATES) if (seen(g)) things.push({ y: g.y - 4, f: () => drawGate(g) });
+    for (const g of GATES) if (seen(g)) { things.push({ y: g.y - 4, f: () => drawGate(g) }); if (g.id === 'farm') things.push({ y: g.y - 20, f: () => Farm.drawBarn(g.x + 112, g.y - 20, 0.6) }); }
     for (const k of D.cones) if (!k.hit || k.life > 0) things.push({ y: k.y, f: () => { ctx.save(); ctx.translate(k.x, k.y); ctx.rotate(k.a || 0); ctx.fillStyle = '#ff7a2c'; ctx.beginPath(); ctx.moveTo(-7, 4); ctx.lineTo(0, -14); ctx.lineTo(7, 4); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(-4, -5, 8, 3); ctx.restore(); } });
     for (const o of D.cars) things.push({ y: o.y, f: () => { drawCar(o.x, o.y - (o.bump > 80 ? Math.sin((110 - o.bump) / 30 * Math.PI) * 14 : 0), o.id, o.flip ? -1 : 1); if (o.bump > 60) text('BEEP!', o.x, o.y - 52, { size: 8, align: 'center', color: '#ffd23f' }); } });
     things.push({ y: HY + 10, f: () => { ctx.fillStyle = '#9d97b8'; ctx.fillRect(HX - 10, HY - 12, 20, 20); drawStar(HX, HY - 30, 20, 0, 1, true); } });
@@ -1925,6 +1943,360 @@ const Drive = (() => {
     get data() { return D; }, GATES };
 })();
 
+// ---------------------------------------------------------------- farmyard petting zoo: a calm little level with nothing to fight
+// Spin the wheel for some food, carry it to the animal that likes it, pet everyone, ride the horses, and leave at the right-hand end.
+const Farm = (() => {
+  const W = 79, GY = 13 * T, WHEEL = 440, WHEEL_R = 50, EXIT = 1172, CAR = 1222; // W in tiles, the rest in px
+  const SPIN = 140, EAT = 45, SPIT = 60, HAPPY = 70, PET = 55;                   // how long things take, in frames
+  // what each kind of animal eats, and how it is built: r = how near counts as next to it, top = height, mouth = [ahead, up]
+  const KINDS = {
+    chicken: { food: 'corn',   says: 'Cluck!', r: 26, top: 25, mouth: [11, 17], colors: ['#ffffff', '#c9783c'] },
+    duck:    { food: 'peas',   says: 'Quack!', r: 28, top: 24, mouth: [14, 14], colors: ['#fff3b8', '#a8845c'] },
+    horse:   { food: 'carrot', says: 'Neigh!', r: 40, top: 56, mouth: [31, 38], colors: ['#b5693a', '#ece2d4'] },
+    sheep:   { food: 'turnip', says: 'Baa!',   r: 34, top: 34, mouth: [21, 17], colors: ['#fffaf0', '#8f8494'] },
+    pig:     { food: 'apple',  says: 'Oink!',  r: 34, top: 30, mouth: [21, 14], colors: ['#ffaec4', '#f08fae'] },
+    cow:     { food: 'hay',    says: 'Moo!',   r: 40, top: 46, mouth: [29, 26], colors: ['#ffffff', '#b8743f'] },
+  };
+  const FOODS = Object.values(KINDS).map(k => k.food);
+  const BITS = { corn: '#ffd23f', peas: '#6cc456', carrot: '#ff8a2c', turnip: '#b06fc8', apple: '#e8483b', hay: '#e8b84a' }; // crumbs and splats
+  const SLICES = ['#fff1a8', '#7ec8ff', '#ffc7e4', '#8be06a', '#fff6e0', '#b48cff'];
+  const PENS = [['chicken', 110, 205], ['duck', 255, 350], ['horse', 540, 660], ['sheep', 705, 795], ['pig', 835, 930], ['cow', 975, 1085]];
+  const BACK = 33;    // height of a horse's back
+  const RIDE_SPD = 3.2;
+  let F = null;
+
+  function level() {
+    const grid = new Uint8Array(W * ROWS).fill(GROUND, 13 * W);
+    return { grid, stride: W, W, farm: true, biome: 'farm', stars: [], enemies: [], plats: [], cps: [], decor: [], camMax: W * T, parkX: 0 };
+  }
+  function start() {
+    F = { food: null, lastFood: null, wheel: { a: -Math.PI / 2, t: 0 }, drop: null, ride: null, animals: [], fed: {}, hearts: [], blobs: [],
+      splat: null, pet: null, leave: null };
+    for (const [kind, x0, x1] of PENS) for (const i of [0, 1]) { // two of each, with half the pen each so they don't stand on top of one another
+      const w = (x1 - x0) / 2, from = x0 + i * w;
+      F.animals.push({ kind, k: KINDS[kind], color: KINDS[kind].colors[i], x: from + w * 0.5, x0: from + i * w * 0.4, x1: from + w * (0.6 + i * 0.4), dir: i ? -1 : 1, state: 'idle', t: 40 + i * 70, walk: 0, jumpedOff: false });
+    }
+  }
+
+  // ---- what the button does right now: { do: 'spin' | 'feed' | 'pet', animal } or null
+  const heroX = () => G.player.x + G.player.w / 2;
+  const faceY = () => G.player.y + 9;
+  function target() {
+    if (F.leave || F.pet || F.wheel.t || F.drop) return null;
+    const x = heroX(), near = a => Math.abs(a.x - x);
+    const animal = F.animals.filter(a => a !== F.ride && near(a) < a.k.r && (a.state === 'idle' || a.state === 'walk')).sort((a, b) => near(a) - near(b))[0]
+      || (F.ride && F.ride.state === 'idle' ? F.ride : null);
+    const wheel = Math.abs(x - WHEEL) < WHEEL_R ? { do: 'spin' } : null, other = animal && { do: F.food ? 'feed' : 'pet', animal };
+    return F.food && animal !== F.ride ? other || wheel : wheel || other;
+  }
+  function act() {
+    const go = target(), p = G.player; if (!go) return;
+    if (go.do === 'spin') {
+      const w = F.wheel, S = Math.PI * 2 / FOODS.length;
+      F.food = null;
+      F.lastFood = w.food = FOODS.filter(f => f !== F.lastFood)[Math.floor(Math.random() * (FOODS.length - (F.lastFood ? 1 : 0)))];
+      // stop with that slice under the pointer at the top (a little off centre looks more real), after 4 or 5 turns
+      const stop = -Math.PI / 2 - FOODS.indexOf(w.food) * S + (Math.random() - 0.5) * S * 0.6;
+      w.from = w.a; w.to = stop + Math.ceil((w.a - stop) / (Math.PI * 2) + 4) * Math.PI * 2; w.t = 1;
+      Sound.boost();
+      return;
+    }
+    const a = go.animal; a.t = 0;
+    if (a !== F.ride) { p.facing = a.x >= heroX() ? 1 : -1; a.dir = -p.facing; }
+    if (go.do === 'feed') { a.state = 'eat'; a.food = F.food; F.food = null; }
+    else { a.state = 'pet'; F.pet = { a, t: 0 }; voice(a); }
+  }
+
+  const n = (...a) => Sound.note(...a), at = s => Sound.ac ? Sound.ac.currentTime + s : 0;
+  function voice(a) {
+    floatText(a.x, GY - a.k.top - 14, a.k.says, '#fff6c2');
+    switch (a.kind) {
+      case 'chicken': for (const s of [0, 0.13, 0.26]) n(620, 0.08, 'square', 0.1, at(s), s === 0.26 ? 400 : -150); break;
+      case 'duck': for (const s of [0, 0.2]) n(420, 0.15, 'sawtooth', 0.14, at(s), -160); break;
+      case 'horse': for (let i = 0; i < 7; i++) n(900 - i * 70, 0.1, 'sawtooth', 0.09, at(i * 0.08), i % 2 ? -120 : 120); break;
+      case 'sheep': for (let i = 0; i < 7; i++) n(i % 2 ? 330 : 370, 0.08, 'sawtooth', 0.1, at(i * 0.07)); break;
+      case 'pig': for (const s of [0, 0.18]) n(170, 0.14, 'sawtooth', 0.2, at(s), 140); break;
+      case 'cow': n(175, 0.9, 'sawtooth', 0.16, 0, -65); n(88, 0.9, 'triangle', 0.25, 0, -25); break;
+    }
+  }
+  const raspberry = () => { for (let i = 0; i < 9; i++) n(i % 2 ? 95 : 130, 0.05, 'sawtooth', 0.22, at(i * 0.045)); };
+  const heart = a => F.hearts.push({ x: a.x + (Math.random() - 0.5) * 26, y: GY - a.k.top - 2, t: 0 });
+  const mouth = a => ({ x: a.x + a.dir * a.k.mouth[0], y: GY - a.k.mouth[1] });
+
+  // ---- update
+  function update() {
+    G.time++;
+    if (F.leave) { updateFx(); updateHearts(); updateLeave(); return; } // last: it ends with G gone
+    F.ride ? updateRiding() : updateWalking();
+    updateWheel(); updateAnimals(); updateBlobs(); updateHearts();
+    if (F.pet && ++F.pet.t >= PET) F.pet = null;
+    if (F.splat && ++F.splat.t > 170) F.splat = null;
+    if (G.starPulse > 0) G.starPulse--;
+    updateFx(); updateCamera();
+    if (heroX() > EXIT) { F.leave = { t: 0, x: G.player.x, y: G.player.y, car: CAR, v: 0 }; F.ride = null; F.food = null; F.splat = null; F.drop = null; F.blobs = []; Sound.jump(); }
+  }
+  function updateWalking() {
+    const p = G.player;
+    updatePlayer();
+    if (p.onGround) for (const a of F.animals) a.jumpedOff = false;
+    if (p.vy <= 0) return;
+    // land on a horse's back to ride it (close enough counts, to make it easy)
+    const h = F.animals.find(a => a.kind === 'horse' && !a.jumpedOff && Math.abs(a.x - heroX()) < 30 && p.prevBottom <= GY - BACK + 6 && p.y + p.h >= GY - BACK - 16);
+    if (!h) return;
+    F.ride = h; h.dir = p.facing; if (h.state === 'walk') h.state = 'idle';
+    p.vy = 0; p.vx *= 0.5; voice(h); for (let i = 0; i < 3; i++) heart(h);
+  }
+  function updateRiding() {
+    const p = G.player, h = F.ride, ax = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    if (input.jumpBuf > 0) input.jumpBuf--;
+    if (input.jumpBuf > 0) { // jump off again
+      F.ride = null; h.jumpedOff = true; h.t = 0; h.x0 = clamp(h.x - 40, 40, EXIT - 140); h.x1 = h.x0 + 80;
+      input.jumpBuf = 0; p.vy = JUMPV * 0.75; p.vx = p.facing * 2; p.onGround = false; p.coyote = 0; p.jumping = false; Sound.jump(); return;
+    }
+    if (ax) { p.vx = clamp(p.vx + ax * 0.16, -RIDE_SPD, RIDE_SPD); p.facing = ax; if (h.state === 'idle') h.dir = ax; }
+    else p.vx = Math.abs(p.vx) < 0.15 ? 0 : p.vx - Math.sign(p.vx) * 0.15;
+    if (h.state !== 'idle') p.vx = 0; // stand still to eat and be petted
+    if (moveX(p, p.vx)) p.vx = 0;
+    const was = h.walk; h.walk += Math.abs(p.vx); h.x = heroX();
+    if (Math.floor(h.walk / 26) !== Math.floor(was / 26)) n(Math.floor(h.walk / 26) % 2 ? 900 : 700, 0.04, 'triangle', 0.22);
+    p.y = GY - BACK - p.h + 9 - Math.abs(Math.sin(h.walk * 0.1)) * 3; p.vy = 0; p.onGround = true; p.prevBottom = p.y + p.h;
+    if (p.hurtT > 0) p.hurtT--;
+  }
+  function updateWheel() {
+    const w = F.wheel, p = G.player;
+    if (w.t) {
+      const S = Math.PI * 2 / FOODS.length, slice = () => Math.floor(w.a / S + 0.5), was = slice(), k = Math.min(1, w.t++ / SPIN);
+      w.a = w.from + (w.to - w.from) * (1 - Math.pow(1 - k, 3));
+      if (slice() !== was) n(1250, 0.03, 'square', 0.08);
+      if (k >= 1) { w.t = 0; w.a %= Math.PI * 2; F.drop = { food: w.food, t: 0 }; Sound.check(); burst(WHEEL, GY - 16, '#ffd23f', 12, 2); }
+    }
+    const d = F.drop; if (!d) return;
+    const k = clamp((++d.t - 24) / 34, 0, 1); // pops out of the hatch, then hops into the hero's hands
+    d.x = WHEEL + (heroX() + p.facing * 10 - WHEEL) * k;
+    d.y = GY - 14 + (p.y + p.h - 12 - (GY - 14)) * k - Math.sin(k * Math.PI) * 46 - Math.sin(Math.min(1, d.t / 24) * Math.PI) * 10;
+    if (k >= 1) { F.food = d.food; F.drop = null; Sound.star(); }
+  }
+  function updateAnimals() {
+    for (const a of F.animals) {
+      a.t++;
+      const near = Math.abs(a.x - heroX()) < 46;
+      if (a.state === 'idle') {
+        if (a === F.ride) continue;
+        if (near) { a.dir = heroX() >= a.x ? 1 : -1; a.t = Math.min(a.t, 60); } // look at the hero
+        else if (a.t > 130) { a.state = 'walk'; a.t = 0; a.to = a.x0 + Math.random() * (a.x1 - a.x0); a.dir = a.to > a.x ? 1 : -1; }
+      } else if (a.state === 'walk') {
+        a.x += a.dir * 0.35; a.walk += 0.6;
+        if (near || (a.to - a.x) * a.dir <= 0) { a.state = 'idle'; a.t = Math.random() * 60; }
+      } else if (a.state === 'eat') {
+        const m = mouth(a);
+        if (a.t % 11 === 5) { n(260, 0.05, 'square', 0.12, 0, -120); burst(m.x, m.y, BITS[a.food], 3, 1); }
+        if (a.t < EAT) continue;
+        a.t = 0;
+        if (a.food === a.k.food) {
+          a.state = 'happy'; voice(a); Sound.oneUp(); for (let i = 0; i < 6; i++) heart(a);
+          if (!F.fed[a.kind]) { F.fed[a.kind] = true; for (let i = 0; i < 3; i++) { addStar(a.x, GY - a.k.top - 20); G.pops.push({ x: a.x + (i - 1) * 16, y: GY - a.k.top - 6, vy: -4.5, life: 34 }); } }
+        } else { // yuck!
+          a.state = 'spit'; raspberry(); floatText(a.x, GY - a.k.top - 14, 'BLEH!', '#ff8fc0');
+          for (let i = 0; i < 9; i++) F.blobs.push({ x0: m.x, y0: m.y, t: -i * 2, big: 2 + i % 3, dx: (i * 5 % 9) - 4, dy: (i * 7 % 9) - 4, color: BITS[a.food] });
+        }
+      } else {
+        if (a.state === 'pet' && a.t % 11 === 1) heart(a);
+        if (a.t >= { spit: SPIT, happy: HAPPY, pet: PET }[a.state]) { a.state = 'idle'; a.t = 0; }
+      }
+    }
+  }
+  function updateBlobs() { // the spat-out food always finds the hero's face
+    for (const b of F.blobs) {
+      const k = clamp(++b.t / 16, 0, 1);
+      b.x = b.x0 + (heroX() + b.dx - b.x0) * k; b.y = b.y0 + (faceY() + b.dy - b.y0) * k - Math.sin(k * Math.PI) * 12;
+      if (k < 1) continue;
+      if (!F.splat || F.splat.t > 20) { F.splat = { color: b.color, t: 0 }; G.player.hurtT = 26; Sound.splash(); }
+      burst(b.x, b.y, b.color, 2, 1.5); b.done = true;
+    }
+    F.blobs = F.blobs.filter(b => !b.done);
+  }
+  function updateHearts() { for (const h of F.hearts) { h.t++; h.y -= 0.7; } F.hearts = F.hearts.filter(h => h.t < 60); }
+  function updateLeave() { // hop in the pod car and drive off
+    const l = F.leave, p = G.player; l.t++;
+    if (l.t <= 34) { const k = l.t / 34; p.x = l.x + (CAR - p.w / 2 - l.x) * k; p.y = l.y + (GY - 8 - p.h - l.y) * k - Math.sin(k * Math.PI) * 40; p.onGround = false; p.facing = 1; updateCamera(); return; }
+    if (l.t === 35) { burst(CAR, GY - 24, '#ffd23f', 12, 2); Sound.win(); Music.stop(); }
+    if (l.t > 55) { l.v = Math.min(6, l.v + 0.1); l.car += l.v; }
+    if (l.t > 125) startDrive(Object.assign({}, G.run, { stars: totalStars(), lives: G.lives, from: 'farm' }));
+  }
+
+  // ---- drawing
+  const DARK = '#2b2540';
+  // shapes with one dark outline round the lot: ['o', x, y, rx, ry, colour, turn] ovals, ['b', x, y, w, h, colour] boxes, ['p', colour, x, y, x, y...] polygons
+  function shapes(list) {
+    const path = s => { ctx.beginPath();
+      if (s[0] === 'o') ctx.ellipse(s[1], s[2], s[3], s[4], s[6] || 0, 0, 7);
+      else if (s[0] === 'b') ctx.rect(s[1], s[2], s[3], s[4]);
+      else { for (let i = 2; i < s.length; i += 2) ctx.lineTo(s[i], s[i + 1]); ctx.closePath(); } };
+    ctx.lineJoin = 'round'; ctx.strokeStyle = DARK; ctx.lineWidth = 2.4;
+    for (const s of list) { path(s); ctx.stroke(); }
+    for (const s of list) { path(s); ctx.fillStyle = s[0] === 'p' ? s[1] : s[5]; ctx.fill(); }
+  }
+  const dot = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+  function eye(x, y, a) {
+    if (a.state === 'happy' || a.state === 'pet') { ctx.strokeStyle = DARK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x + 0.5, y + 1.5, 1.8, Math.PI, 0); ctx.stroke(); }
+    else if (a.state === 'spit') { dot(x - 1, y, 4, 1, DARK); }
+    else dot(x, y, 2, 2.5, DARK);
+  }
+  // Every animal is drawn facing right with its feet at 0, 0. h = head movement (chewing, nodding), s = leg swing.
+  const DRAW = {
+    chicken(c, h, s, a) {
+      shapes([['b', -3 + s, -5, 1.5, 5, '#ff9a3c'], ['b', 2 - s, -5, 1.5, 5, '#ff9a3c'], ['o', -8, -13, 3, 5, c, -0.5], ['o', 0, -10, 8, 6, c], ['p', '#ff9a3c', 9, -19 + h, 14, -17 + h, 9, -15 + h],
+        ['o', 5, -22 + h, 2, 2, '#e8483b'], ['o', 8, -21 + h, 1.6, 1.6, '#e8483b'], ['o', 6, -16 + h, 4, 5, c]]);
+      ctx.fillStyle = 'rgba(43,37,64,.15)'; ctx.beginPath(); ctx.ellipse(-1, -9, 4.5, 3, 0.3, 0, 7); ctx.fill(); dot(8, -13 + h, 2, 3, '#e8483b'); eye(6, -19 + h, a);
+    },
+    duck(c, h, s, a) {
+      const mallard = c === KINDS.duck.colors[1], head = mallard ? '#2f8a5a' : c;
+      shapes([['p', c, -7, -9, -14, -13, -9, -4], ['o', 0, -7, 9, 5.5, c], ['o', 7, -11 + h / 2, 3, 5, mallard ? '#ffffff' : c], ['p', '#ff9a3c', 11, -17 + h, 17, -15 + h, 11, -13 + h], ['o', 8, -16 + h, 4.5, 4.5, head]]);
+      ctx.fillStyle = 'rgba(43,37,64,.18)'; ctx.beginPath(); ctx.ellipse(-2, -8, 5, 3, -0.2, 0, 7); ctx.fill(); if (mallard) dot(9, -19 + h, 3, 3.5, '#fff'); eye(9.5, -18.5 + h, a);
+    },
+    pig(c, h, s, a) {
+      const d = '#e87a9c';
+      ctx.strokeStyle = DARK; ctx.lineWidth = 3.4; const tail = () => { ctx.beginPath(); ctx.arc(-16, -17, 2.5, 0.5, 5.6); ctx.stroke(); }; tail(); ctx.strokeStyle = d; ctx.lineWidth = 1.5; tail();
+      shapes([['b', -10 + s, -7, 4, 7, d], ['b', -4 - s, -7, 4, 7, c], ['b', 3 + s, -7, 4, 7, d], ['b', 8 - s, -7, 4, 7, c], ['o', -1, -14, 14, 9, c],
+        ['p', d, 6, -20 + h, 6, -28 + h, 12, -23 + h], ['p', d, 13, -23 + h, 18, -27 + h, 17, -20 + h], ['o', 12, -16 + h, 7.5, 7.5, c], ['o', 18, -14 + h, 3, 4, d]]);
+      dot(17, -15.5 + h, 1, 2.5, DARK); dot(19, -15.5 + h, 1, 2.5, DARK); eye(12, -19 + h, a);
+    },
+    sheep(c, h, s, a) {
+      const f = c === KINDS.sheep.colors[0] ? '#6b5a66' : '#3f3644';
+      shapes([['b', -9 + s, -8, 3, 8, f], ['b', -4 - s, -8, 3, 8, f], ['b', 3 + s, -8, 3, 8, f], ['b', 8 - s, -8, 3, 8, f],
+        ['o', -11, -17, 6, 6, c], ['o', -6, -23, 6, 6, c], ['o', 2, -24, 7, 6, c], ['o', 9, -20, 6, 6, c], ['o', 7, -13, 6, 5, c], ['o', -5, -12, 8, 5, c], ['o', 0, -18, 10, 7, c],
+        ['o', 10, -23 + h, 4, 2, f, 0.5], ['o', 16, -20 + h, 5, 6.5, f, -0.35], ['o', 14, -27 + h, 4.5, 3.5, c]]);
+      ctx.strokeStyle = 'rgba(43,37,64,.22)'; ctx.lineWidth = 1; for (const [x, y] of [[-8, -18], [-1, -22], [5, -17], [-2, -14]]) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0.3, 2.8); ctx.stroke(); }
+      dot(15, -23 + h, 4, 4, '#fff'); eye(16.5, -22.5 + h, a);
+    },
+    cow(c, h, s, a) {
+      const patch = c === KINDS.cow.colors[0] ? '#3c3850' : '#fff3e0';
+      shapes([['b', -19, -31, 2, 15, c], ['o', -18, -15, 2, 3, patch], ['b', -14 + s, -14, 5, 14, c], ['b', -8 - s, -14, 5, 14, c], ['b', 6 + s, -14, 5, 14, c], ['b', 11 - s, -14, 5, 14, c], ['o', -3, -13, 5, 4, '#ff9fb8'],
+        ['o', 0, -23, 18, 10, c], ['p', '#f4ecd8', 16, -40 + h, 14, -45 + h, 19, -41 + h], ['p', '#f4ecd8', 24, -41 + h, 28, -45 + h, 27, -39 + h], ['o', 13, -36 + h, 4, 2.3, patch, 0.3], ['o', 21, -34 + h, 7, 8, c], ['o', 25, -28 + h, 6, 4.5, '#ffb8c8']]);
+      ctx.fillStyle = patch; for (const [x, y, rx, ry] of [[-8, -26, 6, 4.5], [5, -20, 5, 4], [18, -37 + h, 3, 3.5]]) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0.3, 0, 7); ctx.fill(); }
+      dot(24, -29 + h, 1.5, 2, DARK); dot(28, -29 + h, 1.5, 2, DARK); eye(22, -36 + h, a);
+    },
+    horse(c, h, s, a) {
+      const light = c === KINDS.horse.colors[1], mane = light ? '#c79a5a' : '#5c3417';
+      s *= 1.6;
+      shapes([['o', -21, -22, 3.5, 11, mane, 0.25], ['b', -15 + s, -19, 4, 19, c], ['b', -9 - s, -19, 4, 19, c], ['b', 7 + s, -19, 4, 19, c], ['b', 12 - s, -19, 4, 19, c],
+        ['o', 0, -25, 18, 9, c], ['p', mane, 8, -34, 15, -53 + h, 20, -53 + h, 15, -32], ['p', c, 10, -30, 17, -51 + h, 25, -47 + h, 18, -22], ['p', c, 18, -50 + h, 20, -57 + h, 23, -50 + h], ['o', 24, -44 + h, 9, 5, c, 0.6]]);
+      for (const x of [-15 + s, -9 - s, 7 + s, 12 - s]) dot(x, -3, 4, 3, DARK);
+      ctx.fillStyle = '#e8483b'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-9, -35, 16, 13, 3) : ctx.rect(-9, -35, 16, 13); ctx.fill(); dot(-9, -24, 16, 2, '#ffd23f'); dot(-7, -35, 12, 2, '#ff8a7a'); // saddle blanket: this one can be ridden
+      dot(29, -40 + h, 1.5, 1.5, DARK); eye(22, -48 + h, a);
+    },
+  };
+  function drawAnimal(a) {
+    if (a.x < G.cam - 50 || a.x > G.cam + VW + 50) return;
+    const walking = a.state === 'walk' || (a === F.ride && Math.abs(G.player.vx) > 0.2), nod = a.state === 'eat' ? Math.sin(a.t * 0.55) * 2 + 1 : a.state === 'spit' && a.t < 16 ? -3 : a.state === 'pet' ? Math.sin(a.t * 0.25) : Math.sin((G.frame + a.x0) * 0.04) * 0.6;
+    const swim = a.kind === 'duck' && Math.abs(a.x - 302) < 62, hop = a.state === 'happy' ? Math.abs(Math.sin(a.t * 0.18)) * 9 : a === F.ride ? Math.abs(Math.sin(a.walk * 0.1)) * 3 : 0;
+    ctx.save(); ctx.translate(Math.round(a.x), GY - hop + (swim ? 5 + Math.sin(G.frame * 0.06 + a.x0) : 0)); ctx.scale(a.dir, 1);
+    DRAW[a.kind](a.color, nod, walking ? Math.sin(a.walk * (a === F.ride ? 0.12 : 0.35)) * 2.5 : 0, a);
+    ctx.restore();
+  }
+  function drawFood(id, x, y, size = 1) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(size, size);
+    const leaf = (x, y, r = 0) => ['o', x, y, 1.6, 4, '#4fae3a', r];
+    if (id === 'corn') { shapes([['o', 0, -1, 3.6, 7, '#ffd23f'], ['o', -3, 4, 2, 5, '#5cc43f', -0.4], ['o', 3, 4, 2, 5, '#5cc43f', 0.4]]); for (let i = 0; i < 6; i++) dot(i % 2 ? 0.5 : -2, -6 + i * 1.4, 1.2, 1, '#e89a1c'); }
+    else if (id === 'peas') { shapes([['o', 0, 0, 8, 3.8, '#4fae3a', -0.3]]); ctx.fillStyle = '#b8f08a'; for (const i of [-1, 0, 1]) { ctx.beginPath(); ctx.arc(i * 4, -i * 1.2, 2, 0, 7); ctx.fill(); } }
+    else if (id === 'carrot') { shapes([leaf(-2, -7, -0.4), leaf(2, -7, 0.4), ['p', '#ff8a2c', -4, -4, 4, -4, 0, 8]]); dot(-2, -1, 3, 1, '#d9601a'); dot(0, 2, 2, 1, '#d9601a'); }
+    else if (id === 'turnip') { shapes([leaf(-3, -7, -0.5), leaf(0, -8), leaf(3, -7, 0.5), ['p', '#fff', -2, 4, 2, 4, 0, 9], ['o', 0, 0, 6, 5, '#fff']]); ctx.fillStyle = '#b06fc8'; ctx.beginPath(); ctx.ellipse(0, 0, 6, 5, 0, Math.PI, 0); ctx.fill(); }
+    else if (id === 'apple') { shapes([['b', -0.7, -8, 1.4, 4, '#7a4a22'], ['o', 3, -7, 3, 1.5, '#5cc43f', -0.4], ['o', -2.3, 0, 4, 5, '#e8483b'], ['o', 2.3, 0, 4, 5, '#e8483b']]); dot(-4, -3, 2, 2, '#ffb3a8'); }
+    else { shapes([['b', -8, -5, 16, 11, '#e8b84a']]); for (let i = 0; i < 9; i++) dot(-7 + (i * 5) % 13, -4 + (i * 3) % 9, 3, 1, i % 2 ? '#fbe08a' : '#b98a2c'); dot(-4.5, -5, 1.6, 11, '#e8483b'); dot(3, -5, 1.6, 11, '#e8483b'); }
+    ctx.restore();
+  }
+  function drawWheel() {
+    const w = F.wheel, cy = GY - 74, S = Math.PI * 2 / FOODS.length;
+    shapes([['p', '#a8662f', WHEEL - 8, cy, WHEEL + 8, cy, WHEEL + 34, GY, WHEEL + 24, GY, WHEEL, cy + 24, WHEEL - 24, GY, WHEEL - 34, GY], ['b', WHEEL - 19, GY - 24, 38, 24, '#e8483b'], ['b', WHEEL - 12, GY - 18, 24, 14, '#5c2016']]); // legs and the hatch the food pops out of
+    ctx.save(); ctx.translate(WHEEL, cy);
+    ctx.fillStyle = DARK; ctx.beginPath(); ctx.arc(0, 0, WHEEL_R + 5, 0, 7); ctx.fill(); ctx.fillStyle = '#e8483b'; ctx.beginPath(); ctx.arc(0, 0, WHEEL_R + 3.5, 0, 7); ctx.fill();
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; ctx.fillStyle = (i + (G.frame >> (w.t ? 2 : 4))) % 2 ? '#fff6c2' : '#ffd23f'; ctx.beginPath(); ctx.arc(Math.cos(a) * (WHEEL_R + 1), Math.sin(a) * (WHEEL_R + 1), 1.8, 0, 7); ctx.fill(); }
+    ctx.rotate(w.a);
+    FOODS.forEach((f, i) => { ctx.fillStyle = SLICES[i]; ctx.strokeStyle = DARK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, WHEEL_R - 2, (i - 0.5) * S, (i + 0.5) * S); ctx.closePath(); ctx.fill(); ctx.stroke(); });
+    FOODS.forEach((f, i) => { ctx.save(); ctx.rotate(i * S); ctx.translate(31, 0); ctx.rotate(Math.PI / 2); drawFood(f, 0, 0, 1.25); ctx.restore(); });
+    ctx.fillStyle = DARK; ctx.beginPath(); ctx.arc(0, 0, 8, 0, 7); ctx.fill(); ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, 7); ctx.fill();
+    ctx.restore();
+    shapes([['p', '#ffffff', WHEEL - 7, cy - WHEEL_R - 11, WHEEL + 7, cy - WHEEL_R - 11, WHEEL, cy - WHEEL_R + 5]]); // pointer
+  }
+  function drawBarn(x, y, s = 1) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    shapes([['p', '#c4392f', -52, 0, -52, -52, -34, -82, 0, -98, 34, -82, 52, -52, 52, 0]]);
+    ctx.strokeStyle = '#a32c24'; ctx.lineWidth = 1; for (let i = -44; i < 50; i += 9) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, -56); ctx.stroke(); }
+    ctx.strokeStyle = '#fff6e0'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-55, -50); ctx.lineTo(-35, -83); ctx.lineTo(0, -99); ctx.lineTo(35, -83); ctx.lineTo(55, -50); ctx.stroke();
+    ctx.lineWidth = 2.5; ctx.fillStyle = '#8a2a22'; ctx.fillRect(-20, -42, 40, 42); ctx.strokeRect(-20, -42, 40, 42); ctx.beginPath(); ctx.moveTo(-20, 0); ctx.lineTo(0, -42); ctx.lineTo(20, 0); ctx.moveTo(-20, -42); ctx.lineTo(0, 0); ctx.lineTo(20, -42); ctx.moveTo(0, -42); ctx.lineTo(0, 0); ctx.stroke();
+    ctx.fillStyle = '#5c2016'; ctx.beginPath(); ctx.arc(0, -66, 9, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  function drawArch(x, label, color) {
+    for (const s of [-1, 1]) shapes([['b', x + s * 32 - 3, GY - 74, 6, 74, '#a8662f']]);
+    shapes([['b', x - 42, GY - 90, 84, 20, color]]); text(label, x, GY - 85, { size: 11, align: 'center' });
+  }
+  function drawScenery() {
+    drawBarn(600, GY); drawArch(52, 'PETTING ZOO', '#3f9a4a'); drawArch(EXIT - 14, 'BYE BYE!', '#e8483b');
+    for (const [type, xs] of [['tree', [218, 372, 684, 820, 948, 1112]], ['bush', [88, 508, 1100]], ['flower', [24, 232, 384, 498, 690, 812, 942, 1130, 1250]], ['grass', [100, 240, 520, 700, 960, 1140, 1180]]])
+      for (const x of xs) drawDecor({ x, y: GY, type, v: 0 });
+    for (const [kind, x0, x1] of PENS) if (kind !== 'duck') for (let x = x0 - 20; x < x1 + 16; x += 18) drawDecor({ x, y: GY, type: 'fence' }); // low fences behind the animals
+  }
+  function drawGround() {
+    const x0 = Math.max(0, Math.floor(G.cam / T) - 1), x1 = Math.min(W - 1, Math.ceil((G.cam + VW) / T));
+    for (let x = x0; x <= x1; x++) for (let y = 13; y < ROWS; y++) ctx.drawImage(TILES[y === 13 ? 'grass_farm' : 'dirt_farm'], x * T, y * T);
+    ctx.fillStyle = '#3f8fd0'; ctx.beginPath(); ctx.ellipse(302, GY + 1, 72, 13, 0, 0, Math.PI); ctx.fill(); ctx.fillStyle = '#6cc0f5'; ctx.beginPath(); ctx.ellipse(302, GY + 1, 69, 10, 0, 0, Math.PI); ctx.fill(); // the pond
+    ctx.fillStyle = '#7a4f2a'; ctx.beginPath(); ctx.ellipse(882, GY + 1, 52, 6, 0, 0, Math.PI); ctx.fill(); // the pigs' mud
+    for (let i = 0; i < 5; i++) dot(250 + i * 22 + Math.sin(G.frame * 0.03 + i) * 5, GY + 5 + i % 2 * 2, 8, 1, '#d4f0ff');
+  }
+  function drawBubble(a) { // thinking of its favourite food
+    const y = GY - a.k.top - 17 + Math.sin(G.frame * 0.06 + a.x0) * 1.5, x = a.x;
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = DARK; ctx.lineWidth = 1.3; for (const [dy, r] of [[17, 1.6], [13.5, 2.4], [0, 11.5]]) { ctx.beginPath(); ctx.arc(x, y + dy, r, 0, 7); ctx.fill(); ctx.stroke(); }
+    drawFood(a.k.food, x, y, 0.85);
+  }
+  function drawSplat() { // spat-out food all over the hero's face, sliding off
+    const s = F.splat, x = Math.round(heroX()), slide = s.t * 0.03; ctx.globalAlpha = clamp((170 - s.t) / 30, 0, 1);
+    for (const c of [DARK, s.color]) { ctx.fillStyle = c; const g = c === DARK ? 1 : 0;
+      for (const [dx, dy, r] of [[-4, -3, 3.5], [3, -4, 3], [0, 1, 4], [5, 2, 2.5], [-6, 3, 2]]) { ctx.beginPath(); ctx.arc(x + dx, faceY() + dy + slide, r + g, 0, 7); ctx.fill(); }
+      ctx.fillRect(x - 5 - g, faceY() + slide, 2 + g * 2, 6 + slide + g); ctx.fillRect(x + 3 - g, faceY() + slide, 2 + g * 2, 4 + slide * 1.4 + g); }
+    if (s.t % 50 > 6) for (const dx of [-4, 2]) { dot(x + dx, faceY() - 2, 4, 4, '#fff'); dot(x + dx + 1, faceY() - 1, 2, 2, DARK); } // two blinking eyes peep out
+    ctx.globalAlpha = 1;
+  }
+  function render() {
+    const cam = Math.round(G.cam), p = G.player, l = F.leave, go = state === 'farm' ? target() : null;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;
+    drawSky(cam, false);
+    ctx.save(); ctx.translate(-cam, 0);
+    drawScenery(); drawWheel(); drawGround();
+    const riding = F.ride; for (const a of F.animals) if (a !== riding) drawAnimal(a);
+    if (!l || l.t <= 34) drawPlayer();
+    if (riding) drawAnimal(riding); // in front of the hero, so they sit on its back
+    if (F.pet) { const a = F.pet.a, on = a === riding, x = on ? a.x + a.dir * 14 : a.x - a.dir * 2, y = GY - (on ? 40 : a.k.top * 0.75), k = Math.sin(F.pet.t * 0.3) * 6; // a hand stroking it
+      shapes([['o', x + k, y, 4, 2.6, '#ffe0c8'], ['o', x + k - 3, y + 1.5, 1.4, 2, '#ffe0c8']]); }
+    if (F.splat) drawSplat();
+    if (F.food) drawFood(F.food, Math.round(heroX()) + p.facing * 11, Math.round(p.y + p.h) - 13 + Math.sin(G.frame * 0.1), 1.15);
+    if (F.drop) drawFood(F.drop.food, F.drop.x, F.drop.y, 1.15);
+    for (const a of F.animals) if (a.state === 'eat' && a.t < 14) { const m = mouth(a); drawFood(a.food, m.x, m.y, 1 - a.t / 16); }
+    drawPodCar(l ? l.car : CAR, GY - 5, l && l.t > 34 ? G.hero.id : null, 1);
+    for (const b of F.blobs) if (b.t > 0) { ctx.fillStyle = b.color; ctx.beginPath(); ctx.arc(b.x, b.y, b.big, 0, 7); ctx.fill(); }
+    if (F.food) for (const a of F.animals) if ((a.state === 'idle' || a.state === 'walk') && a !== riding) drawBubble(a);
+    if (go) { // a bouncing arrow over whatever the button works on
+      const x = go.animal ? go.animal.x : WHEEL, top = go.animal ? GY - go.animal.k.top - (F.food && go.animal !== riding ? 34 : go.animal === riding ? 14 : 6) : GY - 140, y = top + Math.sin(G.frame * 0.15) * 2.5;
+      shapes([['p', '#ffd23f', x - 7, y - 9, x + 7, y - 9, x, y]]); }
+    for (const q of G.pops) drawStar(q.x, q.y, 6, G.frame * 0.4);
+    for (const h of F.hearts) { ctx.save(); ctx.globalAlpha = Math.min(1, (60 - h.t) / 20); ctx.translate(h.x + Math.sin(h.t * 0.15) * 3, h.y); ctx.scale(0.7, 0.7); drawHeart(-6, -6, true); ctx.restore(); }
+    for (const q of G.parts) { ctx.fillStyle = q.color; ctx.globalAlpha = Math.min(1, q.life / 20); ctx.fillRect(q.x | 0, q.y | 0, q.size, q.size); } ctx.globalAlpha = 1;
+    for (const q of G.texts) text(q.text, q.x, q.y, { align: 'center', size: 9, color: q.color });
+    ctx.restore();
+    drawStarCount();
+    if (!G.littlies && G.time < 300) { text('Welcome to the ' + biome().name + '!', VW / 2, 34, { size: 15, align: 'center', color: '#ffd23f' }); text('Spin the wheel, feed the animals and jump on a horse!', VW / 2, 54, { size: 9, align: 'center' }); }
+    if (l && l.t > 95) { ctx.fillStyle = `rgba(43,37,64,${clamp((l.t - 95) / 28, 0, 1)})`; ctx.fillRect(0, 0, VW, VH); }
+    showButton(go);
+  }
+  const LABELS = { spin: ['🎡', 'SPIN'], feed: ['😋', 'FEED'], pet: ['✋', 'PET'] };
+  let shown = null;
+  function showButton(go) {
+    const k = go ? go.do : ''; if (k === shown) return; shown = k;
+    const b = $('#act-btn'), [icon, word] = LABELS[k] || ['✋', '']; b.classList.toggle('ready', !!go); b.querySelector('b').textContent = icon; b.querySelector('span').textContent = word;
+  }
+  return { level, start, update, render, act, target, drawBarn, get data() { return F; }, KINDS, FOODS, WHEEL, EXIT };
+})();
+
 function frame(ts) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (ts - last) / 1000 || 0); last = ts;
@@ -1936,12 +2308,13 @@ function frame(ts) {
   }
   if (state === 'drive' || (state === 'paused' && pausedFrom === 'drive')) {
     if (state === 'drive') { acc += dt; let n = 0; while (acc >= 1 / 60 && n < 5 && state === 'drive') { Drive.update(); acc -= 1 / 60; n++; } } else acc = 0;
-    if (state !== 'play') { Drive.render(); return; }
+    if (state !== 'play' && state !== 'farm') { Drive.render(); return; }
   }
   if (!G) { drawIdle(ts); return; }
-  if (state === 'play' || state === 'dying' || state === 'outro' || state === 'ride') {
+  const running = () => ['play', 'dying', 'outro', 'ride', 'farm'].includes(state);
+  if (running()) {
     acc += dt; let n = 0;
-    while (acc >= 1 / 60 && n < 5) { update(); acc -= 1 / 60; n++; if (state !== 'play' && state !== 'dying' && state !== 'outro' && state !== 'ride') break; }
+    while (acc >= 1 / 60 && n < 5) { update(); acc -= 1 / 60; n++; if (!running()) break; }
   } else acc = 0;
   if (!G) return; // littlies mode goes straight from the ending to the driving game
   render(); showJetButton();
@@ -1951,7 +2324,7 @@ function drawIdle(ts) { // attract backdrop behind the menu
   ctx.fillStyle = '#5cc43f'; ctx.fillRect(0, 13 * T, VW, VH);
 }
 // exposed for automated testing
-window.__tcf = { get G() { return G; }, get state() { return state; }, step: n => { for (let i = 0; i < n; i++) state === 'drive' ? Drive.update() : update(); }, Story, Drive, generateLevel };
+window.__tcf = { get G() { return G; }, get state() { return state; }, step: n => { for (let i = 0; i < n; i++) state === 'drive' ? Drive.update() : update(); }, Story, Drive, Farm, generateLevel };
 
 // ---------------------------------------------------------------- UI
 function getBest() { const b = JSON.parse(localStorage.getItem('tcf-best') || 'null') || {}; return { levels: b.levels || 0, stars: b.stars || 0 }; }
@@ -1971,7 +2344,7 @@ function fitMenu() {
 }
 function showMenu() {
   state = 'menu'; Music.stop(); G = null;
-  $('#menu').classList.remove('hidden'); $('#panel').classList.add('hidden'); $('#touch').classList.add('hidden');
+  $('#menu').classList.remove('hidden'); $('#panel').classList.add('hidden'); $('#touch').classList.add('hidden'); document.body.classList.remove('farm');
   const best = getBest();
   $('#best').textContent = best.levels || best.stars ? `Best: ${best.levels} level${best.levels === 1 ? '' : 's'} completed, ${best.stars} stars` : '';
   $('#version').textContent = 'Game version ' + GAME_VERSION;
@@ -1983,7 +2356,7 @@ function openGame(driving) { // hide the menus and show the right touch controls
   saveSettings();
   $('#menu').classList.add('hidden'); $('#panel').classList.add('hidden');
   if (isTouch) $('#touch').classList.remove('hidden');
-  document.body.classList.toggle('driving', driving);
+  document.body.classList.toggle('driving', driving); document.body.classList.remove('farm');
   if (document.activeElement) document.activeElement.blur();
 }
 // the driving game: choose the next world by driving there
@@ -1994,7 +2367,10 @@ function startDrive(run) {
 function startGame(seed, run, world) {
   openGame(false);
   newGame(seed, run && Object.assign({}, run), world);
-  state = 'play'; acc = 0; Music.start('level');
+  const farm = G.L.farm;
+  if (farm) Farm.start();
+  document.body.classList.toggle('farm', !!farm);
+  state = farm ? 'farm' : 'play'; acc = 0; Music.start(farm ? 'farm' : 'level');
   resize();
 }
 function pauseGame() {
@@ -2004,6 +2380,11 @@ function pauseGame() {
     Drive.release();
     showPanel('Paused', '<div class="say">Which world will you drive to?</div>', [['▶ Keep driving', resumeGame],
       [Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleMute, 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'pause', emoji: '😴' });
+    return;
+  }
+  if (pausedFrom === 'farm') {
+    showPanel('Paused', '<div class="say">The animals are having a little rest.</div>', [['▶ Keep playing', resumeGame],
+      [Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleMute, 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'pause', emoji: '🐷' });
     return;
   }
   showPanel('Paused', `<div class="chips"><span class="chip c-blue">🏁 Level ${G.run.level}</span><span class="chip c-yellow">⭐ ${totalStars()}</span>${G.littlies ? '' : `<span class="chip c-pink">❤️ ${G.lives} ${G.lives === 1 ? 'life' : 'lives'}</span>`}</div>`, [
