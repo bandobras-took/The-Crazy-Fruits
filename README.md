@@ -152,11 +152,12 @@ An easy mode for very young players. Tap **🏒 Littlies mode** on the menu to s
 
 - **Nothing can hurt you.** There are no hearts or lives to lose, and no holes to fall down.
 - **Walk up and down ramps** instead of jumping. You can finish the whole game with just the ◀ ▶ buttons.
-- **Get near a baddie or the boss** and your hero whacks them with a hockey stick, all by itself. The boss needs 3 whacks.
+- **Get near a baddie or the boss** and your hero whacks them with a little pink hockey stick, all by itself. The boss needs 3 whacks.
 - **Stars** are still there to collect. Jump to bump the star blocks if you like!
 - **Nothing to read.** When the boss is beaten the star flies to you, the pod cars drive off, and you're straight back in your fruit car to pick the next world.
+- **The jet pack** clips on by itself at 25 stars, with no button to press. Hold jump to fly!
 
-The jet pack and the best score are only in the normal game.
+Littlies levels don't count towards the best score.
 
 ---
 

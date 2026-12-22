@@ -442,11 +442,26 @@ await test('littlies mode: standing still, the hero whacks the boss without bein
   await page.close();
 });
 
-await test('littlies mode: 25 stars do not bring up the jet pack button', async () => {
-  const { page } = await openLittlies('meadow');
-  await page.evaluate(() => { __tcf.G.stars = 30; });
-  await page.waitForTimeout(150);
+await test('littlies mode: at 25 stars the jet pack clips on by itself, flies, and leaves before the boss', async () => {
+  const { page, errors } = await openLittlies('meadow');
+  await page.evaluate(() => { __tcf.G.L.stars = []; __tcf.G.stars = 24; });
+  await step(page, 30);
+  assert(await page.evaluate(() => !__tcf.G.jet), 'the jet pack came before 25 stars');
+  await page.evaluate(() => { __tcf.G.stars = 25; });
+  await step(page, 80);
+  assert(await page.evaluate(() => __tcf.G.jet && __tcf.G.jet.phase === 'on'), 'the jet pack did not attach by itself');
+  await page.waitForTimeout(100);
   assert(!(await page.isVisible('#jet-btn')), 'the jet pack button is showing');
+  assert(await page.evaluate(() => !__tcf.G.msg), 'there is a message to read');
+  await page.keyboard.down('Space');
+  await step(page, 90);
+  const y = await page.evaluate(() => __tcf.G.player.y);
+  await page.keyboard.up('Space');
+  assert(y < 60 && y >= 0, 'holding jump should fly to the top of the screen, but y is ' + y);
+  await page.evaluate(() => { const G = __tcf.G; G.player.x = G.L.cps.find(c => c.boss).x + 1; });
+  await step(page, 90);
+  assert(await page.evaluate(() => !__tcf.G.jet), 'the jet pack should leave before the boss');
+  assert(errors.length === 0, errors.join(' | '));
   await page.close();
 });
 

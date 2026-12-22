@@ -87,7 +87,7 @@ function resize() {
 // ---------------------------------------------------------------- images
 const IMG = {};
 const ASSET_V = 17; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v22';
+const GAME_VERSION = 'v23';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -640,13 +640,13 @@ function jetCeiling(p) {
   return 2;
 }
 // At JET_STARS stars a flashing button offers the jet pack; pressing it calls the jet pack in.
-const jetReady = () => !!G && !G.littlies && state === 'play' && !G.jetDone && G.stars >= JET_STARS && !G.arena && !G.bossDone && G.player.x < bossCheckpointX();
+const jetReady = () => !!G && state === 'play' && !G.jetDone && G.stars >= JET_STARS && !G.arena && !G.bossDone && G.player.x < bossCheckpointX();
 function callJet() {
   if (!jetReady()) return;
   G.jetDone = true; G.jet = { phase: 'in', t: 0, sx: G.cam - 30, sy: 30, x: G.cam - 30, y: 30, wait: 0, fire: false };
   Sound.jetIn(); showJetButton();
 }
-function showJetButton() { $('#jet-btn').classList.toggle('hidden', !jetReady()); }
+function showJetButton() { $('#jet-btn').classList.toggle('hidden', G && G.littlies || !jetReady()); }
 function jetBoost(p) {
   const j = G.jet; if (!j) return;
   j.fire = false;
@@ -657,6 +657,7 @@ function jetBoost(p) {
 function updateJet() {
   const p = G.player, j = G.jet;
   if (!j) {
+    if (G.littlies) { callJet(); return; } // littlies: no button, it flies in and clips on by itself (callJet checks the stars)
     if (!G.jetOffered && jetReady()) { G.jetOffered = true; Sound.oneUp(); }
     return;
   }
@@ -667,7 +668,7 @@ function updateJet() {
     const k = Math.min(1, j.t / 50), e = k * k * (3 - 2 * k);
     j.x = j.sx + (s.x - j.sx) * e; j.y = j.sy + (s.y - j.sy) * e + Math.sin(k * Math.PI) * 26;
     G.parts.push({ x: j.x, y: j.y + 7, vx: -1, vy: 0.4, life: 22, color: G.frame % 2 ? '#ffd23f' : '#ff9a3c', size: 3 });
-    if (k >= 1) { j.phase = 'on'; j.t = 0; Sound.jetOn(); burst(s.x, s.y, '#ffd23f', 16, 2.5); G.msg = { text: 'JET PACK! Hold jump to fly!', t: 200 }; }
+    if (k >= 1) { j.phase = 'on'; j.t = 0; Sound.jetOn(); burst(s.x, s.y, '#ffd23f', 16, 2.5); if (!G.littlies) G.msg = { text: 'JET PACK! Hold jump to fly!', t: 200 }; }
   } else if (j.phase === 'on') {
     j.x = s.x; j.y = s.y;
     if (j.fire) {
@@ -683,7 +684,7 @@ function updateJet() {
 function dropJet() {
   const j = G.jet;
   j.phase = 'off'; j.t = 0; j.vy = 0; j.fire = false; Sound.jetIn();
-  G.msg = { text: 'Bye bye jet pack! Boss ahead...', t: 150 };
+  if (!G.littlies) G.msg = { text: 'Bye bye jet pack! Boss ahead...', t: 150 };
 }
 function hitBlock(tx, ty) {
   const t = tileAt(tx, ty);
@@ -727,7 +728,7 @@ function updateDying() {
 }
 // ---------------------------------------------------------------- littlies mode: the hockey stick
 // Get near a baddie or the boss and the hero whacks them with a hockey stick, all by itself.
-const WHACK_LEN = 22, WHACK_HIT = 6, WHACK_REACH = 30; // frames of a swing, the frame it lands, reach in px
+const WHACK_LEN = 22, WHACK_HIT = 6, WHACK_REACH = 22; // frames of a swing, the frame it lands, reach in px
 const nearHero = e => { const p = G.player; return overlap({ x: p.x - WHACK_REACH, y: p.y - 24, w: p.w + WHACK_REACH * 2, h: p.h + 40 }, e); };
 const whackable = b => !!b && b.inv === 0 && b.state !== 'intro' && b.state !== 'dying';
 function updateWhack() {
@@ -1424,18 +1425,19 @@ function drawPlayer() {
   drawFrame(IMG[hero.id], f, 24, 32, p.x + p.w / 2, p.y + p.h + (hero.h < 28 ? 0 : 1) + (32 - 32), (p.whackT ? p.whackDir : p.facing) < 0);
   if (G.littlies && state !== 'ride' && state !== 'outro') drawHockeyStick(p);
 }
-// held up in front (clear of the hero's face), then swung down when it whacks
+// a small pink field hockey stick: carried with its hooked end near the ground, swung over and down when it whacks
 function drawHockeyStick(p) {
-  const dir = p.whackT ? p.whackDir : p.facing, t = p.whackT;
-  const k = t < WHACK_HIT ? t / WHACK_HIT : Math.max(0, 1 - Math.max(0, t - 12) / (WHACK_LEN - 12)); // 0 = held up, 1 = whack!
+  const dir = p.whackT ? p.whackDir : p.facing, t = p.whackT, REST = 2.25; // angle of the shaft: 0 = straight up, 1.57 = straight ahead
+  const a = !t ? REST : t <= WHACK_HIT ? -0.7 + 2.5 * t / WHACK_HIT : Math.min(REST, 1.8 + Math.max(0, t - 12) * 0.05);
   ctx.save(); ctx.translate(Math.round(p.x + p.w / 2) + dir * 5, Math.round(p.y + p.h) - 11); ctx.scale(dir, 1);
   if (t >= WHACK_HIT - 3 && t <= WHACK_HIT + 5) { // whoosh
-    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, 25, -1.5, 0.15); ctx.stroke(); }
-  ctx.rotate(0.45 + k * 1.2); // the stick points straight up at 0
-  const box = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
-  box('#2b2540', -2.5, -27, 5, 33); box('#2b2540', -2.5, -28, 13, 7); // outline
-  box('#e0a050', -1.5, -26, 3, 31); box('#e0a050', -1.5, -27, 11, 5); // shaft and blade
-  box('#ffffff', 4, -27, 4, 5); box('#e8483b', -1.5, -1, 3, 6);        // tape and grip
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 20, -1.6, 0.1); ctx.stroke(); }
+  ctx.rotate(a); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const line = (color, w, path) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); path(); ctx.stroke(); };
+  const stick = () => { ctx.moveTo(0, 4); ctx.lineTo(0, -13); ctx.arc(-3.5, -13, 3.5, 0, Math.PI, true); }; // shaft, then the J-shaped hook
+  line('#2b2540', 5, stick); line('#ff5fa8', 3, stick);
+  line('#ffd0e6', 1, () => { ctx.moveTo(0.5, -3); ctx.lineTo(0.5, -12); }); // shine
+  line('#ffffff', 3, () => { ctx.moveTo(0, 4); ctx.lineTo(0, 0); });         // grip
   ctx.restore();
 }
 function fmtTime(fr) { const s = Math.floor(fr / 60); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
@@ -1452,7 +1454,7 @@ function drawHUD() {
     ctx.drawImage(IMG[G.hero.id], 0, 0, 24, 32, 6, 49, 12, 16);
     text('x ' + G.lives, 21, 53, { size: 10 });
   }
-  if (!G.littlies && !G.jetDone && !G.arena && !G.bossDone && p.x < bossCheckpointX()) { // how close the jet pack is
+  if (!G.jetDone && !G.arena && !G.bossDone && p.x < bossCheckpointX()) { // how close the jet pack is
     drawJetPack(12, 80, false); text(Math.min(G.stars, JET_STARS) + '/' + JET_STARS, 22, 75, { size: 9, color: '#ffd23f' });
   }
   const rx = VW - (isTouch ? 60 : 8);
