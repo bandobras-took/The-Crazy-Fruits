@@ -21,6 +21,8 @@ Play straight away in any modern browser on a PC, phone or tablet, or install it
 </tr>
 </table>
 
+🏒 **Littlies mode** for the smallest players: nothing can hurt you, and your hero whacks the baddies with a hockey stick! Switch it on from the menu.
+
 ☁️ Clouds and platforms are **wider**, and the bosses are **smaller** and easier to jump on.
 
 </div>
@@ -139,6 +141,22 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 - **Baddies never walk off edges**, so they stay where you can see them.
 - The game keeps count of **levels completed** and **total stars**, and remembers your best.
 - Turn your phone sideways for the best view.
+
+---
+
+## 🏒 Littlies mode
+
+<p align="center"><img src="docs/img/littlies.png" alt="Whacking a baddie with a hockey stick at the top of a ramp" width="620"></p>
+
+An easy mode for very young players. Tap **🏒 Littlies mode** on the menu to switch it on or off.
+
+- **Nothing can hurt you.** There are no hearts or lives to lose, and no holes to fall down.
+- **Walk up and down ramps** instead of jumping. You can finish the whole game with just the ◀ ▶ buttons.
+- **Get near a baddie or the boss** and your hero whacks them with a hockey stick, all by itself. The boss needs 3 whacks.
+- **Stars** are still there to collect. Jump to bump the star blocks if you like!
+- **Nothing to read.** When the boss is beaten the star flies to you, the pod cars drive off, and you're straight back in your fruit car to pick the next world.
+
+The jet pack and the best score are only in the normal game.
 
 ---
 

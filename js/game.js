@@ -4,8 +4,8 @@
 
 // ---------------------------------------------------------------- constants
 const T = 16, ROWS = 17, VH = ROWS * T;            // tile size, rows, view height (272)
-const E = 0, GROUND = 1, BRICK = 2, SBLOCK = 3, USED = 4, STONE = 5, CLOUD = 6, STUMP = 7, GATE = 8;
-const SOLID = [false, true, true, true, true, true, false, true, true];
+const E = 0, GROUND = 1, BRICK = 2, SBLOCK = 3, USED = 4, STONE = 5, CLOUD = 6, STUMP = 7, GATE = 8, RAMP = 9;
+const SOLID = [false, true, true, true, true, true, false, true, true, false];
 const GRAV = 0.36, MAXFALL = 7.5, JUMPV = -7.2, MAXSPD = 2.2;
 const START_LIVES = 3, MAX_HEARTS = 3;
 const JET_STARS = 25;                             // stars in one level that call in the jet pack
@@ -87,7 +87,7 @@ function resize() {
 // ---------------------------------------------------------------- images
 const IMG = {};
 const ASSET_V = 17; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v21';
+const GAME_VERSION = 'v22';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -130,6 +130,7 @@ const Sound = {
   jump() { this.note(320, 0.16, 'square', 0.12, 0, 380); },
   star() { if (!this.ac) return; const t = this.ac.currentTime; this.note(988, 0.07, 'square', 0.1, t); this.note(1319, 0.14, 'square', 0.1, t + 0.06); },
   stomp() { this.note(220, 0.14, 'triangle', 0.4, 0, -160); },
+  whack() { this.note(1100, 0.05, 'square', 0.2, 0, -700); this.note(240, 0.16, 'triangle', 0.4, 0, -170); },
   bump() { this.note(110, 0.09, 'square', 0.2); },
   hurt() { this.note(440, 0.35, 'sawtooth', 0.15, 0, -330); },
   bossHit() { this.note(160, 0.3, 'sawtooth', 0.25, 0, -110); this.note(90, 0.4, 'triangle', 0.4); },
@@ -244,13 +245,13 @@ function setupTouch() {
 }
 
 // ---------------------------------------------------------------- settings
-const settings = Object.assign({ hero: 'strawberry', enabled: { broccoli: true, banana: true, green_blob: true, spikey: true }, muted: false },
+const settings = Object.assign({ hero: 'strawberry', enabled: { broccoli: true, banana: true, green_blob: true, spikey: true }, muted: false, littlies: false },
   JSON.parse(localStorage.getItem('tcf-settings') || '{}'));
 const saveSettings = () => localStorage.setItem('tcf-settings', JSON.stringify(settings));
 Sound.muted = settings.muted;
 
 // ---------------------------------------------------------------- level generation
-function generateLevel(seed, kinds, level = 1, prevBiome = null, chosen = null) {
+function generateLevel(seed, kinds, level = 1, prevBiome = null, chosen = null, littlies = false) {
   const R = rng(seed), ri = (a, b) => a + Math.floor(R() * (b - a + 1));
   const pick = a => a[Math.floor(R() * a.length)], chance = p => R() < p;
   const rolled = pick(BIOME_IDS.filter(b => b !== prevBiome)), biomeId = chosen || rolled, BI = BIOMES[biomeId];
@@ -258,7 +259,8 @@ function generateLevel(seed, kinds, level = 1, prevBiome = null, chosen = null) 
   const grid = new Uint8Array(STRIDE * ROWS);
   const L = { grid, stride: STRIDE, W: STRIDE, stars: [], enemies: [], plats: [], cps: [], decor: [], seed, biome: biomeId };
   const set = (x, y, t) => { if (x >= 0 && x < STRIDE && y >= 0 && y < ROWS) grid[y * STRIDE + x] = t; };
-  const col = (x, g) => { for (let y = g; y < ROWS; y++) set(x, y, GROUND); };
+  if (littlies) L.floor = new Array(STRIDE + 1).fill(13 * T); // ground height (px) at the left edge of every column, see floorAt
+  const col = (x, g) => { for (let y = g; y < ROWS; y++) set(x, y, GROUND); if (littlies) L.floor[x] = L.floor[x + 1] = g * T; };
   const star = (tx, ty) => { if (ty >= 0) L.stars.push({ x: tx * T + 8, y: ty * T + 8, got: false }); };
   let spikeys = 0; // only a couple of spiky baddies per level
   const enemy = (tx, g) => {
@@ -372,7 +374,32 @@ function generateLevel(seed, kinds, level = 1, prevBiome = null, chosen = null) 
     return [x + n, g];
   }
 
-  const chunks = [
+  // ---- littlies mode: rolling hills with ramps to walk up and down, no drops and nothing to jump over
+  function ramp(x, g, g2) { // `per` columns for every tile of height
+    const per = ri(2, 3), n = Math.abs(g2 - g) * per, y = i => g * T + (g2 - g) * T * i / n;
+    for (let i = 0; i < n; i++) {
+      const full = Math.ceil(Math.max(y(i), y(i + 1)) / T - 1e-6);
+      col(x + i, full); set(x + i, full - 1, RAMP);
+      L.floor[x + i] = y(i); L.floor[x + i + 1] = y(i + 1);
+      if (i % 2) star(x + i, y(i + 0.5) / T - 2);
+    }
+    return [x + n, g2];
+  }
+  function slope(x, g, d) { // up or down to a new height
+    const g2 = g <= 8 ? g + ri(2, 4) : g >= 12 ? g - ri(2, 4) : g + pick([-2, 2]);
+    [x, g] = ramp(x, g, g2);
+    return flat(x, g, d);
+  }
+  function hill(x, g, d) { // up, along the top and down again
+    const top = g - ri(2, Math.min(5, g - 7)), n = ri(5, 8);
+    [x] = ramp(x, g, top); [x] = flat(x, top, d, n); [x] = ramp(x, top, g);
+    for (let i = 0; i < 3; i++) col(x + i, g);
+    return [x + 3, g];
+  }
+
+  const chunks = littlies ? [
+    [flat, 1.6, 0], [blocks, 1.4, 0], [gauntlet, 1.2, 0], [slope, 3, 0], [hill, 2.4, 0, g => g >= 9],
+  ] : [
     [flat, 2.6, 0], [blocks, 2.2, 0], [pit, 2, 0], [step, 1.5, 0], [stairs, 1, 0.05, g => g >= 8], [stumps, 1.2, 0],
     [movingH, 1.4, 0.1], [floats, 1.1, 0.2], [lift, 0.9, 0.15, g => g >= 11], [gauntlet, 1.3, 0.15],
   ];
@@ -388,6 +415,7 @@ function generateLevel(seed, kinds, level = 1, prevBiome = null, chosen = null) 
     [x, g] = ch[0](x, g, d); last = ch[0];
   }
   // final approach + checkpoint before the boss
+  if (littlies && g !== 13) [x, g] = ramp(x, g, 13);
   const s = x; [x, g] = flat(x, 13, 1, 15, { noEnemy: true }); L.cps.push({ x: (s + 3) * T, g: 13, got: false, boss: true });
   L.arenaX = x;
   L.parkX = (x - 7) * T; // the gum factory waits here, on its wheels
@@ -452,12 +480,12 @@ function newGame(seed, run, world) {
   const hero = HEROES.find(h => h.id === settings.hero) || HEROES[0];
   const kinds = Object.keys(MINIONS).filter(k => settings.enabled[k]);
   seed = seed == null ? (Math.random() * 1e9) | 0 : seed;
-  const L = generateLevel(seed, kinds, run.level, run.prevBiome, world);
-  G = { L, seed, hero, run, stars: 0, squashed: 0, lives: run.lives, frame: 0, time: 0,
+  const L = generateLevel(seed, kinds, run.level, run.prevBiome, world, settings.littlies);
+  G = { L, seed, hero, run, littlies: settings.littlies, stars: 0, squashed: 0, lives: run.lives, frame: 0, time: 0,
     cam: 0, parts: [], pops: [], texts: [], bumps: [], projs: [], boss: null, trophy: null,
     arena: false, bossDone: false, banner: 0, msg: null, shake: 0, nextLifeAt: (Math.floor(run.stars / 50) + 1) * 50,
     respawn: { x: 2 * T, g: 13 }, deathT: 0, starPulse: 0, outro: null,
-    spd: 1 + Math.min(0.4, (run.level - 1) * 0.08),
+    spd: settings.littlies ? 0.8 : 1 + Math.min(0.4, (run.level - 1) * 0.08),
     machine: { x: L.parkX, cd: 0, press: 0, v: 0, spin: 0 }, ride: null,
     jet: null, jetDone: false, jetOffered: false }; // jet: null | { phase: 'in' | 'on' | 'off', t, ... }
   G.player = makePlayer(hero);
@@ -466,7 +494,7 @@ function newGame(seed, run, world) {
 }
 const totalStars = () => G.run.stars + G.stars;
 function makePlayer(hero) { return { x: 0, y: 0, w: 14, h: hero.h, vx: 0, vy: 0, facing: 1, onGround: false, coyote: 0, jumping: false,
-  platform: null, inv: 0, hurtT: 0, hearts: MAX_HEARTS, anim: 0 }; }
+  platform: null, inv: 0, hurtT: 0, whackT: 0, whackDir: 1, hearts: MAX_HEARTS, anim: 0 }; }
 function placePlayer() {
   const p = G.player;
   p.x = G.respawn.x; p.y = G.respawn.g * T - p.h; p.vx = p.vy = 0; p.hearts = MAX_HEARTS; p.inv = 60; p.platform = null; p.facing = 1;
@@ -476,32 +504,42 @@ function placePlayer() {
 const tileAt = (tx, ty) => { const L = G.L; if (tx < 0 || tx >= L.W) return STONE; if (ty < 0 || ty >= ROWS) return E; return L.grid[ty * L.stride + tx]; };
 const setTile = (tx, ty, t) => { const L = G.L; if (tx >= 0 && tx < L.W && ty >= 0 && ty < ROWS) L.grid[ty * L.stride + tx] = t; };
 const solidAt = (tx, ty) => SOLID[tileAt(tx, ty)];
+// Littlies mode: the ground is a smooth line with ramps (L.floor), so ground tiles are only scenery there.
+const blocksAt = (tx, ty) => { const t = tileAt(tx, ty); return SOLID[t] && !(t === GROUND && G.L.floor); };
+function floorAt(x) { const f = G.L.floor, c = clamp(x / T, 0, G.L.W - 0.001), i = Math.floor(c); return f[i] + (f[i + 1] - f[i]) * (c - i); }
 
 function moveX(e, dx) {
   if (!dx) return false;
   e.x += dx;
   const top = Math.floor(e.y / T), bot = Math.floor((e.y + e.h - 0.01) / T);
-  if (dx > 0) { const tx = Math.floor((e.x + e.w - 0.01) / T); for (let ty = top; ty <= bot; ty++) if (solidAt(tx, ty)) { e.x = tx * T - e.w; return true; } }
-  else { const tx = Math.floor(e.x / T); for (let ty = top; ty <= bot; ty++) if (solidAt(tx, ty)) { e.x = (tx + 1) * T; return true; } }
+  if (dx > 0) { const tx = Math.floor((e.x + e.w - 0.01) / T); for (let ty = top; ty <= bot; ty++) if (blocksAt(tx, ty)) { e.x = tx * T - e.w; return true; } }
+  else { const tx = Math.floor(e.x / T); for (let ty = top; ty <= bot; ty++) if (blocksAt(tx, ty)) { e.x = (tx + 1) * T; return true; } }
   return false;
 }
 // returns head-hit tile {tx,ty} or null
 function moveY(e, dy) {
+  const wasOnGround = e.onGround;
   e.onGround = false;
   const prevBottom = e.y + e.h;
   e.y += dy;
   const l = Math.floor(e.x / T), r = Math.floor((e.x + e.w - 0.01) / T);
+  if (G.L.floor) { // stand on the ramps, and stick to them when walking down
+    const fy = floorAt(e.x + e.w / 2), bottom = e.y + e.h;
+    if (bottom >= fy || (wasOnGround && dy > 0 && prevBottom >= fy - 5)) {
+      e.y = fy - e.h; if (dy > 0) { e.vy = 0; e.onGround = true; } return null;
+    }
+  }
   if (dy > 0) {
     const ty = Math.floor((e.y + e.h - 0.01) / T);
     if (ty >= 0 && ty < ROWS) for (let tx = l; tx <= r; tx++) {
       const t = tileAt(tx, ty);
-      if (SOLID[t] || (t === CLOUD && prevBottom <= ty * T + 0.5)) { e.y = ty * T - e.h; e.vy = 0; e.onGround = true; return null; }
+      if (blocksAt(tx, ty) || (t === CLOUD && prevBottom <= ty * T + 0.5)) { e.y = ty * T - e.h; e.vy = 0; e.onGround = true; return null; }
     }
   } else if (dy < 0) {
     const ty = Math.floor(e.y / T);
     if (ty >= 0 && ty < ROWS) {
       let best = null, bd = 1e9; const cx = e.x + e.w / 2;
-      for (let tx = l; tx <= r; tx++) if (solidAt(tx, ty)) { const dd = Math.abs(tx * T + 8 - cx); if (dd < bd) { bd = dd; best = { tx, ty }; } }
+      for (let tx = l; tx <= r; tx++) if (blocksAt(tx, ty)) { const dd = Math.abs(tx * T + 8 - cx); if (dd < bd) { bd = dd; best = { tx, ty }; } }
       if (best) { e.y = (ty + 1) * T; e.vy = 0; return best; }
     }
   }
@@ -514,7 +552,7 @@ function burst(x, y, color, n = 8, spd = 2) { for (let i = 0; i < n; i++) { cons
 function floatText(x, y, text, color = '#fff') { G.texts.push({ x, y, text, color, life: 50 }); }
 function addStar(x, y) {
   G.stars++; Sound.star(); G.starPulse = 14;
-  if (totalStars() >= G.nextLifeAt) { G.lives++; G.nextLifeAt += 50; Sound.oneUp(); floatText(x, y - 14, '1 UP!', '#8be06a'); }
+  if (!G.littlies && totalStars() >= G.nextLifeAt) { G.lives++; G.nextLifeAt += 50; Sound.oneUp(); floatText(x, y - 14, '1 UP!', '#8be06a'); }
 }
 
 // ---------------------------------------------------------------- update
@@ -526,6 +564,7 @@ function update() {
   G.time++;
   updatePlatforms();
   updatePlayer();
+  if (G.littlies) updateWhack();
   updateEnemies();
   updateStars();
   updateCheckpoints();
@@ -601,7 +640,7 @@ function jetCeiling(p) {
   return 2;
 }
 // At JET_STARS stars a flashing button offers the jet pack; pressing it calls the jet pack in.
-const jetReady = () => !!G && state === 'play' && !G.jetDone && G.stars >= JET_STARS && !G.arena && !G.bossDone && G.player.x < bossCheckpointX();
+const jetReady = () => !!G && !G.littlies && state === 'play' && !G.jetDone && G.stars >= JET_STARS && !G.arena && !G.bossDone && G.player.x < bossCheckpointX();
 function callJet() {
   if (!jetReady()) return;
   G.jetDone = true; G.jet = { phase: 'in', t: 0, sx: G.cam - 30, sy: 30, x: G.cam - 30, y: 30, wait: 0, fire: false };
@@ -658,13 +697,14 @@ function hitBlock(tx, ty) {
 }
 function hurtPlayer() {
   const p = G.player;
-  if (p.inv > 0 || state !== 'play') return;
+  if (G.littlies || p.inv > 0 || state !== 'play') return;
   p.hearts--; Sound.hurt(); p.hurtT = 20; p.inv = 100; G.shake = 8;
   p.vy = -4; p.vx = -p.facing * 2;
   if (p.hearts <= 0) killPlayer();
 }
 function killPlayer() {
   if (state !== 'play') return;
+  if (G.littlies) { placePlayer(); return; } // can't happen (no drops), but never lose a life
   state = 'dying'; G.deathT = 0; Music.stop(); Sound.die();
   const p = G.player; p.vy = -6; p.vx = 0; p.hurtT = 999;
 }
@@ -685,6 +725,30 @@ function updateDying() {
     state = 'play'; Music.start('level');
   }
 }
+// ---------------------------------------------------------------- littlies mode: the hockey stick
+// Get near a baddie or the boss and the hero whacks them with a hockey stick, all by itself.
+const WHACK_LEN = 22, WHACK_HIT = 6, WHACK_REACH = 30; // frames of a swing, the frame it lands, reach in px
+const nearHero = e => { const p = G.player; return overlap({ x: p.x - WHACK_REACH, y: p.y - 24, w: p.w + WHACK_REACH * 2, h: p.h + 40 }, e); };
+const whackable = b => !!b && b.inv === 0 && b.state !== 'intro' && b.state !== 'dying';
+function updateWhack() {
+  const p = G.player, foes = G.L.enemies.filter(e => e.active && e.state !== 'dead' && nearHero(e));
+  if (whackable(G.boss) && nearHero(G.boss)) foes.push(G.boss);
+  const side = e => (e.x + e.w / 2 < p.x + p.w / 2 ? -1 : 1);
+  if (p.whackT === 0) {
+    if (!foes.length) return;
+    const gap = e => Math.abs(e.x + e.w / 2 - p.x - p.w / 2);
+    p.whackDir = side(foes.reduce((a, b) => gap(b) < gap(a) ? b : a));
+  }
+  p.whackT++;
+  if (p.whackT === WHACK_HIT) for (const e of foes) {
+    if (e === G.boss) { Sound.whack(); hitBoss(e, 'whack'); } else whack(e, side(e));
+  }
+  if (p.whackT > WHACK_LEN) p.whackT = 0;
+}
+function whack(e, dir) { // send it spinning off the screen
+  e.state = 'dead'; e.t = 0; e.knocked = true; e.vx = dir * 4.5; e.vy = -6; e.spin = dir * 0.3; G.squashed++;
+  Sound.whack(); burst(e.x + e.w / 2, e.y + e.h / 2, '#ffd23f', 10, 2.5); floatText(e.x + e.w / 2, e.y - 4, 'WHACK!', '#ffd23f');
+}
 function squash(e, knocked) {
   e.state = 'dead'; e.t = 0; e.knocked = !!knocked; G.squashed++;
   if (knocked) { e.vy = -4; }
@@ -697,8 +761,8 @@ function updateEnemies() {
     const m = MINIONS[e.kind];
     e.t++;
     if (e.state === 'dead') {
-      if (e.knocked) { e.vy += GRAV; e.y += e.vy; }
-      if (e.t > 40) e.remove = true; continue;
+      if (e.knocked) { e.vy += GRAV; e.y += e.vy; if (e.spin) e.x += e.vx; }
+      if (e.t > (e.spin ? 70 : 40)) e.remove = true; continue;
     }
     if (e.state === 'taunt') { e.vx = 0; if (e.t > 60) { e.state = 'walk'; e.t = 0; } }
     else {
@@ -710,13 +774,13 @@ function updateEnemies() {
     if (!e.onGround && m.hop) e.vx = 0;
     if (moveX(e, e.vx)) e.dir *= -1;
     moveY(e, e.vy);
-    if (m.ledge && e.onGround) {
+    if (m.ledge && e.onGround && !L.floor) {
       const fx = e.dir > 0 ? e.x + e.w + 1 : e.x - 1, ty = Math.floor((e.y + e.h + 2) / T), t = tileAt(Math.floor(fx / T), ty);
       if (!SOLID[t] && t !== CLOUD) e.dir *= -1;
     }
     if (e.y > VH + 40) { e.remove = true; continue; }
     // player collision
-    if (state === 'play' && overlap(p, e)) {
+    if (state === 'play' && !G.littlies && overlap(p, e)) {
       const stomp = p.vy > 0 && p.prevBottom <= e.y + 8;
       if (stomp && m.stomp) { squash(e); p.vy = input.jump ? -7.5 : -5; p.jumping = input.jump; }
       else if (stomp) { p.vy = -5.5; hurtPlayer(); floatText(e.x + e.w / 2, e.y - 4, 'OUCH! SPIKY!', '#ff8080'); }
@@ -735,7 +799,7 @@ function updateCheckpoints() {
   const p = G.player;
   for (const c of G.L.cps) if (!c.got && p.x > c.x) {
     c.got = true; G.respawn = { x: c.x, g: c.g }; Sound.check();
-    G.msg = { text: c.boss ? 'Checkpoint! Boss ahead...' : 'Checkpoint!', t: 120 };
+    if (!G.littlies) G.msg = { text: c.boss ? 'Checkpoint! Boss ahead...' : 'Checkpoint!', t: 120 };
     burst(c.x + 4, c.g * T - 40, '#8be06a', 14, 2);
   }
 }
@@ -816,7 +880,7 @@ function updateCamera() {
 
 // ---------------------------------------------------------------- boss
 function spawnBoss() {
-  const L = G.L, hp = 5 + Math.min(3, G.run.level - 1);
+  const L = G.L, hp = G.littlies ? 3 : 5 + Math.min(3, G.run.level - 1);
   G.boss = { kind: L.bossKind, x: (L.arenaX + 21) * T, y: 13 * T - BOSS_H, w: BOSS_W, h: BOSS_H, vx: 0, vy: 0, dir: -1,
     hp, max: hp, state: 'intro', t: 0, inv: 0, onGround: false, anim: 0, gummed: 0 };
   G.banner = 170; Music.start('boss');
@@ -825,7 +889,7 @@ function hitBoss(b, how) {
   if (b.inv > 0 || b.state === 'intro' || b.state === 'dying') return false;
   b.hp--; b.inv = 60; b.t = 0; G.shake = 8; Sound.bossHit();
   burst(b.x + b.w / 2, b.y + 6, how === 'gum' ? '#ff8fc0' : '#ffffff', 14, 2.5);
-  floatText(b.x + b.w / 2, b.y - 10, how === 'gum' ? 'GUMMED!' : 'BONK!', how === 'gum' ? '#ff8fc0' : '#ffd23f');
+  floatText(b.x + b.w / 2, b.y - 10, { gum: 'GUMMED!', whack: 'WHACK!' }[how] || 'BONK!', how === 'gum' ? '#ff8fc0' : '#ffd23f');
   b.state = b.hp <= 0 ? 'dying' : 'hurt';
   if (b.hp <= 0) {
     G.squashed++; Music.stop(); G.projs = [];
@@ -959,7 +1023,7 @@ function updateOutro() {
     if (o.t > 45) { o.phase = 'drive'; o.t = 0; Sound.seq([72, 76, 79, 84, 79, 84], 0.09); }
   } else if (o.phase === 'drive') {
     for (const c of o.cars) { c.v = Math.min(6.5, c.v + 0.12); c.x += c.v; }
-    if (o.cars.every(c => c.x > G.cam + VW + 70) && o.t > 60) { o.phase = 'done'; showWin(); }
+    if (o.cars.every(c => c.x > G.cam + VW + 70) && o.t > 60) { o.phase = 'done'; showWin(); return; }
   }
   updateFx();
 }
@@ -977,6 +1041,10 @@ function updateTrophy() {
   const tr = G.trophy; if (!tr) return;
   tr.t++;
   if (!tr.landed) { tr.vy = Math.min(tr.vy + 0.15, 3); tr.y += tr.vy; if (tr.y + tr.h >= 13 * T - 6) { tr.y = 13 * T - 6 - tr.h; tr.landed = true; } }
+  if (G.littlies && tr.landed && tr.t > 100) { // littlies: the star flies to the hero, no need to find it
+    const p = G.player, dx = p.x + p.w / 2 - tr.x - 12, dy = p.y + p.h / 2 - tr.y - 12, d = Math.hypot(dx, dy) || 1, v = Math.min(4, d);
+    tr.x += dx / d * v; tr.y += dy / d * v;
+  }
   if (state === 'play' && overlap(G.player, tr)) {
     G.trophy = null; startOutro();
     for (let i = 0; i < 4; i++) burst(tr.x + 12, tr.y + 12, ['#ffd23f', '#e8483b', '#8be06a', '#7ec8ff'][i], 14, 3);
@@ -1224,7 +1292,8 @@ function render() {
   ctx.fillStyle = pitGrad;
   for (let tx = x0; tx <= x1; tx++) if (L.grid[(ROWS - 1) * L.stride + tx] === E) ctx.fillRect(tx * T, VH - 56, T, 56);
   for (let tx = x0; tx <= x1; tx++) for (let ty = 0; ty < ROWS; ty++) {
-    const t = L.grid[ty * L.stride + tx]; if (!t) continue;
+    const t = L.grid[ty * L.stride + tx]; if (!t || t === RAMP) continue;
+    if (t === GROUND && tileAt(tx, ty - 1) === RAMP) { ctx.drawImage(rampTile(L, tx, ty), tx * T, (ty - 1) * T); continue; }
     let img;
     switch (t) {
       case GROUND: img = TILES[(tileAt(tx, ty - 1) === GROUND ? 'dirt_' : tx >= L.arenaX - 10 ? 'path_' : 'grass_') + L.biome]; break;
@@ -1260,6 +1329,7 @@ function render() {
     const img = IMG[e.kind], m = MINIONS[e.kind];
     let f = e.state === 'dead' ? 3 : e.state === 'taunt' ? 2 : ((e.t >> 3) % 2);
     if (e.knocked) f = 2;
+    if (e.spin) { ctx.save(); const cx = e.x + e.w / 2, cy = e.y + e.h / 2; ctx.translate(cx, cy); ctx.rotate(e.t * e.spin); ctx.translate(-cx, -cy); drawFrame(img, f, 24, m.fh || 32, cx, e.y + e.h, false); ctx.restore(); continue; }
     drawFrame(img, f, 24, m.fh || 32, e.x + e.w / 2, e.y + e.h + 1, e.dir < 0 && !(e.kind === 'banana' && f === 2), 1, e.state === 'dead' && e.t > 25 ? 0.5 : 1);
   }
   // boss
@@ -1293,7 +1363,7 @@ function render() {
     const tr = G.trophy, cx = tr.x + 12, cy = tr.y + 12;
     ctx.fillStyle = `rgba(255,230,120,${0.3 + 0.15 * Math.sin(G.frame * 0.1)})`; ctx.beginPath(); ctx.arc(cx, cy, 20, 0, 7); ctx.fill();
     drawStar(cx, cy + Math.sin(G.frame * 0.08) * 2, 13, G.frame * 0.05);
-    if (tr.landed) text('GRAB THE STAR!', cx, tr.y - 22, { align: 'center', size: 9, color: '#ffd23f' });
+    if (tr.landed && !G.littlies) text('GRAB THE STAR!', cx, tr.y - 22, { align: 'center', size: 9, color: '#ffd23f' });
   }
   // player
   const o = G.outro;
@@ -1302,7 +1372,7 @@ function render() {
   if (G.ride && G.ride.phase !== 'hop' && G.ride.phase !== 'out') drawSeatTub();
   if (o) {
     for (const c of o.cars) drawPodCar(c.x, c.y - (o.phase === 'drive' ? Math.abs(Math.sin(G.frame * 0.4 + c.x)) * 2 : 0), c.id, 1);
-    if (o.phase === 'arrive' && o.cars[0].x >= o.cars[0].tx) text('Hop in!', o.cars[0].x, o.cars[0].y - 60, { size: 10, align: 'center', color: '#ffd23f' });
+    if (!G.littlies && o.phase === 'arrive' && o.cars[0].x >= o.cars[0].tx) text('Hop in!', o.cars[0].x, o.cars[0].y - 60, { size: 10, align: 'center', color: '#ffd23f' });
   }
   // particles & texts
   for (const q of G.parts) { ctx.fillStyle = q.color; ctx.globalAlpha = Math.min(1, q.life / 20); ctx.fillRect(q.x | 0, q.y | 0, q.size, q.size); }
@@ -1311,6 +1381,15 @@ function render() {
   ctx.restore();
   ctx.restore();
   drawHUD();
+}
+// a sloped piece of ground and the tile under it: one-pixel slices of the world's grass tile that follow the ramp
+function rampTile(L, tx, ty) {
+  const top = (ty - 1) * T, a = Math.round(L.floor[tx] - top), b = Math.round(L.floor[tx + 1] - top), key = `ramp_${L.biome}_${a}_${b}`;
+  return TILES[key] || (TILES[key] = mk(T, T * 2, g => {
+    for (let i = 0; i < T; i++) { const y = Math.round(a + (b - a) * (i + 0.5) / T);
+      g.drawImage(TILES['dirt_' + L.biome], i, 0, 1, T, i, T, 1, T);
+      g.drawImage(TILES['grass_' + L.biome], i, 0, 1, T, i, y, 1, T); }
+  }));
 }
 function drawCloudTile(tx, ty) {
   const x = tx * T, y = ty * T + Math.sin(G.frame * 0.05 + tx * 0.3) * 0.8;
@@ -1335,14 +1414,29 @@ function drawJetPack(x, y, fire) {
 }
 function drawPlayer() {
   const p = G.player, hero = G.hero;
-  if (state === 'play' && p.inv > 0 && p.hurtT === 0 && (G.frame >> 2) % 2) return;
+  if (state === 'play' && !G.littlies && p.inv > 0 && p.hurtT === 0 && (G.frame >> 2) % 2) return;
   let f;
   if (p.hurtT > 0) f = 7;
   else if (!p.onGround) f = 6;
   else if (Math.abs(p.vx) > 0.15) f = 2 + ((p.anim / 7 | 0) % 4);
   else f = (G.frame >> 5) % 2;
   if (G.jet && G.jet.phase === 'on') { const s = jetSpot(p); drawJetPack(s.x, s.y, G.jet.fire); } // behind the hero
-  drawFrame(IMG[hero.id], f, 24, 32, p.x + p.w / 2, p.y + p.h + (hero.h < 28 ? 0 : 1) + (32 - 32), p.facing < 0);
+  drawFrame(IMG[hero.id], f, 24, 32, p.x + p.w / 2, p.y + p.h + (hero.h < 28 ? 0 : 1) + (32 - 32), (p.whackT ? p.whackDir : p.facing) < 0);
+  if (G.littlies && state !== 'ride' && state !== 'outro') drawHockeyStick(p);
+}
+// held up in front (clear of the hero's face), then swung down when it whacks
+function drawHockeyStick(p) {
+  const dir = p.whackT ? p.whackDir : p.facing, t = p.whackT;
+  const k = t < WHACK_HIT ? t / WHACK_HIT : Math.max(0, 1 - Math.max(0, t - 12) / (WHACK_LEN - 12)); // 0 = held up, 1 = whack!
+  ctx.save(); ctx.translate(Math.round(p.x + p.w / 2) + dir * 5, Math.round(p.y + p.h) - 11); ctx.scale(dir, 1);
+  if (t >= WHACK_HIT - 3 && t <= WHACK_HIT + 5) { // whoosh
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, 25, -1.5, 0.15); ctx.stroke(); }
+  ctx.rotate(0.45 + k * 1.2); // the stick points straight up at 0
+  const box = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+  box('#2b2540', -2.5, -27, 5, 33); box('#2b2540', -2.5, -28, 13, 7); // outline
+  box('#e0a050', -1.5, -26, 3, 31); box('#e0a050', -1.5, -27, 11, 5); // shaft and blade
+  box('#ffffff', 4, -27, 4, 5); box('#e8483b', -1.5, -1, 3, 6);        // tape and grip
+  ctx.restore();
 }
 function fmtTime(fr) { const s = Math.floor(fr / 60); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 function drawHUD() {
@@ -1353,15 +1447,17 @@ function drawHUD() {
   ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.save(); ctx.translate(17, 16); ctx.scale(pulse, pulse); drawStar(0, 0, 9, Math.sin(G.frame * 0.05) * 0.3, 1, true); ctx.restore();
   text(String(totalStars()), 31, 8, { size: 15, color: G.starPulse > 0 ? '#fff6c2' : '#ffd23f' });
-  for (let i = 0; i < MAX_HEARTS; i++) drawHeart(8 + i * 16, 33, i < p.hearts);
-  ctx.drawImage(IMG[G.hero.id], 0, 0, 24, 32, 6, 49, 12, 16);
-  text('x ' + G.lives, 21, 53, { size: 10 });
-  if (!G.jetDone && !G.arena && !G.bossDone && p.x < bossCheckpointX()) { // how close the jet pack is
+  if (!G.littlies) { // littlies can't get hurt, so no hearts or lives to count
+    for (let i = 0; i < MAX_HEARTS; i++) drawHeart(8 + i * 16, 33, i < p.hearts);
+    ctx.drawImage(IMG[G.hero.id], 0, 0, 24, 32, 6, 49, 12, 16);
+    text('x ' + G.lives, 21, 53, { size: 10 });
+  }
+  if (!G.littlies && !G.jetDone && !G.arena && !G.bossDone && p.x < bossCheckpointX()) { // how close the jet pack is
     drawJetPack(12, 80, false); text(Math.min(G.stars, JET_STARS) + '/' + JET_STARS, 22, 75, { size: 9, color: '#ffd23f' });
   }
   const rx = VW - (isTouch ? 60 : 8);
   text('LEVEL ' + G.run.level, rx, 7, { size: 11, align: 'right', color: '#8be06a' });
-  text(fmtTime(G.time), rx, 21, { size: 10, align: 'right' });
+  if (!G.littlies) text(fmtTime(G.time), rx, 21, { size: 10, align: 'right' });
   if (!G.arena && !G.bossDone) {
     const w = 90, x = VW / 2 - w / 2, k = clamp(p.x / (G.L.arenaX * T), 0, 1);
     ctx.fillStyle = 'rgba(43,37,64,.6)'; ctx.fillRect(x, 10, w, 5); ctx.fillStyle = '#8be06a'; ctx.fillRect(x, 10, w * k, 5);
@@ -1375,7 +1471,7 @@ function drawHUD() {
     ctx.fillStyle = '#2b2540'; ctx.fillRect(x - 1, 19, w + 2, 8); ctx.fillStyle = '#6d5f8f'; ctx.fillRect(x, 20, w, 6);
     ctx.fillStyle = '#e8483b'; ctx.fillRect(x, 20, w * Math.max(0, b.hp) / b.max, 6);
   }
-  if (G.banner > 0 && b) {
+  if (G.banner > 0 && b && !G.littlies) {
     const a = Math.min(1, G.banner / 30);
     ctx.globalAlpha = a; ctx.fillStyle = 'rgba(43,37,64,.75)'; ctx.fillRect(0, 84, VW, 62);
     text('BOSS BATTLE!', VW / 2, 90, { size: 18, align: 'center', color: '#ffd23f' });
@@ -1384,12 +1480,12 @@ function drawHUD() {
     ctx.globalAlpha = 1;
   }
   const o = G.outro;
-  if (o && (o.phase === 'board' || o.phase === 'drive' || o.phase === 'done')) {
+  if (o && !G.littlies && (o.phase === 'board' || o.phase === 'drive' || o.phase === 'done')) {
     text('LEVEL ' + G.run.level + ' COMPLETE!', VW / 2, 70, { size: 18, align: 'center', color: '#ffd23f' });
     if (o.phase !== 'board') text('gogogo!', VW / 2, 96, { size: 14, align: 'center', color: '#fff', font: '"Comic Sans MS", cursive' });
   }
   if (G.msg) text(G.msg.text, VW / 2, 60, { size: 13, align: 'center', color: '#8be06a' });
-  if (G.time < 240 && !G.arena) {
+  if (G.time < 240 && !G.arena && !G.littlies) {
     text('Welcome to ' + biome().name + '!', VW / 2, 70, { size: 15, align: 'center', color: '#ffd23f' });
     text(G.run.level > 1 ? 'Level ' + G.run.level + ' - here we go!' : 'Collect the stars and reach the end!', VW / 2, 90, { size: 10, align: 'center' });
   }
@@ -1457,7 +1553,7 @@ function drawMachine() {
   ctx.fillStyle = ready ? '#e8483b' : '#9a7b8a'; ctx.fillRect(lv.x, (down ? lv.y + 4 : lv.y), lv.w, 6); ctx.strokeStyle = '#2b2540'; ctx.lineWidth = 1.5; ctx.strokeRect(lv.x, (down ? lv.y + 4 : lv.y), lv.w, 6);
   if (!G.arena && !G.bossDone && state === 'play' && m.x === G.L.parkX && G.player.x > m.x - 160)
     text('HOP IN!', x + 21, y - 66 + Math.sin(G.frame * 0.2) * 2, { size: 9, align: 'center', color: '#ffd23f' });
-  if (ready && G.boss && G.boss.state !== 'intro') text('JUMP!', lv.x + lv.w / 2, lv.y - 16 + Math.sin(G.frame * 0.2) * 2, { size: 8, align: 'center', color: '#ff8fc0' });
+  if (ready && !G.littlies && G.boss && G.boss.state !== 'intro') text('JUMP!', lv.x + lv.w / 2, lv.y - 16 + Math.sin(G.frame * 0.2) * 2, { size: 8, align: 'center', color: '#ff8fc0' });
 }
 
 // ================================================================ STORY CUTSCENE (by Elena)
@@ -1757,7 +1853,7 @@ const Drive = (() => {
     }
     for (const s of D.stars) if (!s.got && dist(s.x, s.y, c.x, c.y - 10) < 24) {
       s.got = true; Sound.star(); puff(s.x, s.y, '#ffd23f', 6, 2);
-      if (++D.run.stars % 50 === 0) { D.run.lives++; Sound.oneUp(); D.msg = { text: '1 UP!', t: 90 }; }
+      if (++D.run.stars % 50 === 0 && !settings.littlies) { D.run.lives++; Sound.oneUp(); D.msg = { text: '1 UP!', t: 90 }; }
     }
     for (const p of D.pads) if (D.boost < 20 && dist(p.x, p.y, c.x, c.y) < 26) { D.boost = 45; Sound.boost(); }
     for (const p of D.puddles) if (!D.wet && speed > 0.8 && dist(p.x, p.y, c.x, c.y) < 24) { D.wet = 40; Sound.splash(); puff(c.x, c.y, '#7ec8ff', 16, 3); }
@@ -1815,7 +1911,7 @@ const Drive = (() => {
     drawStar(17, 16, 9, 0); text(n, 31, 8, { size: 15, color: '#ffd23f' });
     text('LEVEL ' + D.run.level, VW - (isTouch ? 60 : 8), 7, { size: 11, align: 'right', color: '#8be06a' });
     if (D.msg) text(D.msg.text, VW / 2, D.phase === 'enter' ? 62 : VH - 30, { size: D.phase === 'enter' ? 20 : 12, align: 'center', color: '#ffd23f' });
-    else if (D.t < 420) { text('Drive to the world you want!', VW / 2, VH - 34, { size: 13, align: 'center', color: '#ffd23f' });
+    else if (D.t < 420 && !(settings.littlies && D.run.level > 1)) { text('Drive to the world you want!', VW / 2, VH - 34, { size: 13, align: 'center', color: '#ffd23f' });
       text(isTouch ? 'Hold your finger where you want to go' : 'Arrow keys, or hold the mouse where you want to go', VW / 2, VH - 16, { size: 9, align: 'center' }); }
     if (sink > 0) { ctx.fillStyle = `rgba(43,37,64,${sink})`; ctx.fillRect(0, 0, VW, VH); }
   }
@@ -1845,6 +1941,7 @@ function frame(ts) {
     acc += dt; let n = 0;
     while (acc >= 1 / 60 && n < 5) { update(); acc -= 1 / 60; n++; if (state !== 'play' && state !== 'dying' && state !== 'outro' && state !== 'ride') break; }
   } else acc = 0;
+  if (!G) return; // littlies mode goes straight from the ending to the driving game
   render(); showJetButton();
 }
 function drawIdle(ts) { // attract backdrop behind the menu
@@ -1907,7 +2004,7 @@ function pauseGame() {
       [Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleMute, 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'pause', emoji: '😴' });
     return;
   }
-  showPanel('Paused', `<div class="chips"><span class="chip c-blue">🏁 Level ${G.run.level}</span><span class="chip c-yellow">⭐ ${totalStars()}</span><span class="chip c-pink">❤️ ${G.lives} ${G.lives === 1 ? 'life' : 'lives'}</span></div>`, [
+  showPanel('Paused', `<div class="chips"><span class="chip c-blue">🏁 Level ${G.run.level}</span><span class="chip c-yellow">⭐ ${totalStars()}</span>${G.littlies ? '' : `<span class="chip c-pink">❤️ ${G.lives} ${G.lives === 1 ? 'life' : 'lives'}</span>`}</div>`, [
     ['▶ Keep playing', resumeGame], ['🔄 Start this level again', () => startGame(G.seed, G.run, G.L.biome), 'secondary'],
     [Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleMute, 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'pause', emoji: '😴' });
 }
@@ -1952,8 +2049,9 @@ function showGameOver() {
     [['🔄 Try level ' + G.run.level + ' again', () => startGame(G.seed, retry, G.L.biome)], ['✨ New game', () => startDrive(), 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'over', emoji: '😵' });
 }
 function showWin() {
-  saveBest(G.run.level, totalStars());
+  if (!G.littlies) saveBest(G.run.level, totalStars());
   const next = { level: G.run.level + 1, stars: totalStars(), lives: G.lives, squashed: G.run.squashed + G.squashed, prevBiome: G.L.biome };
+  if (G.littlies) { startDrive(next); return; } // no pop-up to read, just keep going
   showPanel('Level ' + G.run.level + ' complete!', `<div class="say">Hooray! You beat ${BOSSES[G.L.bossKind].name}!</div>` + stats(true),
     [['🚗 Drive to the next world!', () => startDrive(next)], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'win', emoji: '🎉' });
 }
@@ -2026,6 +2124,9 @@ function buildMenu() {
     refresh(); bad.appendChild(b);
   }
   $('#play').addEventListener('click', () => startDrive());
+  const lit = $('#littlies'), showLit = () => { lit.textContent = '🏒 Littlies mode: ' + (settings.littlies ? 'ON' : 'off'); lit.classList.toggle('on', settings.littlies); lit.setAttribute('aria-pressed', settings.littlies); };
+  lit.addEventListener('click', () => { settings.littlies = !settings.littlies; saveSettings(); showLit(); fitMenu(); });
+  showLit();
   $('#story-btn').addEventListener('click', () => { Sound.init(); $('#menu').classList.add('hidden'); Story.start(showMenu); });
   $('#mute-menu').addEventListener('click', () => { Sound.init(); toggleMute(); });
   updateMuteLabels();

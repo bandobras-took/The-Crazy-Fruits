@@ -261,7 +261,7 @@ await test('the jet pack can get over a staircase that reaches the top of the sc
 await test('25 stars flash up a button for a jet pack that flies while jump is held and leaves before the boss', async () => {
   const { page, errors } = await openMenu();
   await startPlaying(page);
-  await page.evaluate(() => { __tcf.G.stars = 24; });
+  await page.evaluate(() => { __tcf.G.L.stars = []; __tcf.G.stars = 24; }); // no stars in the level: one can sit right where the hero starts
   await page.waitForTimeout(100);
   assert(!(await page.isVisible('#jet-btn')), 'the jet pack button came before 25 stars');
   await page.evaluate(() => { __tcf.G.stars = 25; __tcf.G.player.inv = 99999; });
@@ -362,6 +362,91 @@ await test('losing every life shows the game over screen', async () => {
   const title = await page.textContent('#panel-title');
   assert(/game over/i.test(title), 'game over title was: ' + title);
   assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+// ---------------------------------------------------------------- littlies mode
+async function openLittlies(world, hero) {
+  const o = await openMenu();
+  if (hero) await o.page.click(`#heroes-fruits .hero:has-text("${hero}")`, { force: true });
+  await o.page.click('#littlies');
+  await startPlaying(o.page, world);
+  return o;
+}
+
+await test('the Littlies mode button switches on and off and is remembered', async () => {
+  const { page } = await openMenu({ width: 740, height: 360 }, { hasTouch: true, isMobile: true });
+  const label = () => page.textContent('#littlies'), saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('tcf-settings')).littlies);
+  assert(/off/.test(await label()), 'should start switched off');
+  await page.click('#littlies');
+  assert(/ON/.test(await label()) && await saved() === true, 'did not switch on');
+  await page.click('#littlies');
+  assert(/off/.test(await label()) && await saved() === false, 'did not switch off');
+  await page.close();
+});
+
+await test('500 littlies levels have no drops, no steps to jump and nothing in the way', async () => {
+  const { page } = await openMenu();
+  const r = await page.evaluate(() => {
+    const kinds = ['broccoli', 'banana', 'green_blob', 'spikey'], problems = []; let ramps = 0;
+    for (let s = 1; s <= 500 && problems.length < 5; s++) {
+      const L = __tcf.generateLevel(s, kinds, 1 + (s % 8), null, null, true), at = (x, y) => L.grid[y * L.stride + x];
+      if (L.plats.length) problems.push(`seed ${s}: moving platforms`);
+      if (L.stars.length < 20) problems.push(`seed ${s}: only ${L.stars.length} stars`);
+      let up = 0;
+      for (let x = 0; x < L.arenaX; x++) {
+        const a = L.floor[x], b = L.floor[x + 1], top = Math.floor(Math.min(a, b) / 16 + 1e-6);
+        if (at(x, 16) !== 1) { problems.push(`seed ${s}: a drop at x=${x}`); break; }
+        if (Math.abs(a - b) > 8.01) { problems.push(`seed ${s}: too steep at x=${x}`); break; }
+        if (a !== b) up++;
+        for (let y = top - 3; y < top; y++) if (at(x, y)) { problems.push(`seed ${s}: something in the way at x=${x}`); break; }
+      }
+      if (up < 12) problems.push(`seed ${s}: hardly any ramps`); ramps += up;
+    }
+    return { problems, ramps };
+  });
+  assert(r.problems.length === 0, r.problems.join('; '));
+  await page.close();
+});
+
+const WORLD_HEROES = [['meadow'], ['desert', 'Blueberry'], ['snow'], ['candy'], ['jungle']];
+await Promise.all(WORLD_HEROES.map(([world, hero]) => test(`littlies mode: just holding right finishes a whole level (${world}${hero ? ', ' + hero : ''}) and goes back to driving`, async () => {
+  const { page, errors } = await openLittlies(world, hero);
+  await page.keyboard.down('ArrowRight');
+  const r = await page.evaluate(() => {
+    const T = __tcf, G = T.G, p = G.player, hearts = p.hearts, lives = G.lives, seen = new Set(); let whacked = 0, n = 0;
+    for (; n < 12000 && T.state !== 'drive'; n++) { T.step(1); seen.add(T.state); whacked = G.squashed; }
+    return { state: T.state, seen: [...seen], n, whacked, hurt: p.hearts < hearts || G.lives < lives, stars: G.stars, level: T.Drive.data && T.Drive.data.run.level,
+      x: p.x / 16, arena: G.L.arenaX, hp: G.boss && G.boss.hp, panel: !document.querySelector('#panel').classList.contains('hidden') };
+  });
+  await page.keyboard.up('ArrowRight');
+  assert(r.state === 'drive', 'did not get back to driving: ' + JSON.stringify(r));
+  assert(!r.seen.includes('dying') && !r.hurt, 'the hero got hurt');
+  assert(!r.panel, 'a pop-up is showing');
+  assert(r.level === 2, 'should be on level 2, not ' + r.level);
+  assert(r.whacked >= 2, `only ${r.whacked} whacked`);
+  assert(r.stars >= 10, `only ${r.stars} stars collected by walking`);
+  await page.waitForTimeout(200); // let the page draw the driving game
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+})));
+
+await test('littlies mode: standing still, the hero whacks the boss without being hurt and the big star comes to them', async () => {
+  const { page, errors } = await openLittlies('meadow');
+  const r = await page.evaluate(() => { const T = __tcf, G = T.G, p = G.player; p.x = G.machine.x - 4; p.y = 13 * 16 - p.h;
+    let n = 0; for (; n < 9000 && T.state !== 'drive'; n++) T.step(1);
+    return { state: T.state, n, hearts: p.hearts }; });
+  assert(r.state === 'drive', 'the boss fight did not finish by itself: ' + JSON.stringify(r));
+  assert(r.hearts === 3, 'the hero got hurt');
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('littlies mode: 25 stars do not bring up the jet pack button', async () => {
+  const { page } = await openLittlies('meadow');
+  await page.evaluate(() => { __tcf.G.stars = 30; });
+  await page.waitForTimeout(150);
+  assert(!(await page.isVisible('#jet-btn')), 'the jet pack button is showing');
   await page.close();
 });
 
