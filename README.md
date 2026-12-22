@@ -23,7 +23,7 @@ Play straight away in any modern browser on a PC, phone or tablet, or install it
 
 🏒 **Littlies mode** for the smallest players: nothing can hurt you, and your hero whacks the baddies with a hockey stick! Switch it on from the menu.
 
-🐷 **Petting zoo!** A calm farmyard to visit between levels: spin the food wheel, feed and pet the animals, and ride a horse.
+🐷 **Petting zoo!** A calm farmyard to visit between levels: spin the food wheel, feed and pet the animals, and ride a horse. Then take it **show jumping** against the clock!
 
 ☁️ Clouds and platforms are **wider**, and the bosses are **smaller** and easier to jump on.
 
@@ -109,9 +109,18 @@ Follow the road down from the roundabout to a calm little farmyard. There are no
 - **Feed it to the right animal** and it does a happy hop. The first time you feed each kind you get 3 stars. Give it to the wrong one and it **spits it out all over your face!**
 - **Pet the animals** when your hands are empty.
 - **Jump on a horse** to ride it, and jump again to get off.
+- **🏇 Go riding!** While you're on a horse, press the button to go show jumping (see below).
 - **Walk to the right-hand end** to hop in your car and drive on. You can come back whenever you like.
 
-One button does it all: it says SPIN, FEED or PET, depending on what you're next to.
+### 🏇 Show jumping
+
+<p align="center"><img src="docs/img/show-jumping.png" alt="Jumping a fence on a horse while the farm animals watch" width="620"></p>
+
+Race the clock over **12 jumps**: crossed poles, uprights, a hedge, a gate, spreads, a wall, planks, a water jump and a double at the end. Hold ▶ to gallop and press **JUMP** just before each fence. Knock one down, or splash in the water, and **4 seconds** are added to your time. The course is always the same, and the game remembers your best time. Cross the finish line and you're back on the farm.
+
+In Littlies mode the horse does the jumping by itself, and there is no clock.
+
+One button on the farm does it all: it says SPIN, FEED or PET, depending on what you're next to.
 
 ---
 
@@ -149,6 +158,7 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 | Jump | Space, W, ↑ or Z | **JUMP** button, bottom right |
 | Jet pack (at 25 stars) | Click the flashing button or press Enter, then hold jump to fly | Tap the flashing button, then hold **JUMP** to fly |
 | Spin, feed and pet (petting zoo) | E or Enter, or click the round button | Tap the round button next to **JUMP** |
+| Go riding (on a horse) | R, or click the button | Tap **🏇 Go riding!** |
 | Pause | P or Esc | ❚❚ button, top right |
 | Full screen | ⛶ button on the menu | ⛶ button on the menu |
 
@@ -188,7 +198,7 @@ Littlies levels don't count towards the best score.
 - `docs/img/` has the pictures in this README.
 - **Versions:** bump `GAME_VERSION` in `js/game.js`. When it reaches `main`, the *Release game version* workflow tags it and publishes a GitHub Release, which updates the badge.
 - To play it on your own computer: on **Windows**, double-click `play-local.cmd` (nothing to install; close its window to stop). Anywhere else, run `python -m http.server` in this folder. Then open <http://localhost:8000>.
-- **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the driving map, the five worlds, the petting zoo, the jet pack, the gum factory ride, the boss fight, the pod-car ending and game over. Add part of a test's name to run only those, such as `npm test -- zoo`. They also run on GitHub after every change (see the Actions tab).
+- **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the driving map, the five worlds, the petting zoo, the show jumping course, the jet pack, the gum factory ride, the boss fight, the pod-car ending and game over. Add part of a test's name to run only those, such as `npm test -- zoo`. They also run on GitHub after every change (see the Actions tab).
 
 <div align="center">
 

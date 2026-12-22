@@ -156,6 +156,14 @@ body.touch #jet-btn small { display: none; }
   background: rgba(255,255,255,.22); color: #fff; font: bold 18px var(--kid-font); cursor: pointer; opacity: .55; touch-action: none; text-shadow: 2px 2px 0 #2b2540;
 }
 body.farm #act-btn { display: flex; }
+body.farm #act-btn.hidden, body:not(.farm) #ride-btn { display: none; }
+#ride-btn {
+  position: fixed; left: 50%; top: 44px; z-index: 6; padding: 8px 20px; border-radius: 20px; border: 4px solid #fff; background: #e8483b; color: #fff;
+  font: bold 21px var(--kid-font); white-space: nowrap; cursor: pointer; touch-action: none; text-shadow: 2px 2px 0 #2b2540; transform: translateX(-50%); animation: ride-pulse 1.2s ease-in-out infinite;
+}
+#ride-btn small { display: block; font-size: 12px; text-shadow: none; }
+body.touch #ride-btn small { display: none; }
+@keyframes ride-pulse { 50% { transform: translateX(-50%) scale(1.06); } }
 #act-btn b { font-size: 34px; line-height: 1.1; text-shadow: none; }
 #act-btn small { font-size: 11px; }
 #act-btn.ready { opacity: 1; background: #3f9a4a; border-color: #fff; }
