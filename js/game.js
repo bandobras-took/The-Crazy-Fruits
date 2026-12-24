@@ -92,7 +92,7 @@ function resize() {
 // ---------------------------------------------------------------- images
 const IMG = {};
 const ASSET_V = 17; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v26';
+const GAME_VERSION = 'v27';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -205,16 +205,17 @@ const Music = {
 
 // ---------------------------------------------------------------- input
 const canPause = () => state === 'play' || state === 'drive' || state === 'farm' || (state === 'kart' && Kart.racing);
-const input = { left: false, right: false, jump: false, jumpBuf: 0 };
+const input = { left: false, right: false, jump: false, gas: false, jumpBuf: 0 }; // gas: only in the kart races
 const keys = {};
 const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
   Space: 'jump', ArrowUp: 'jump', KeyW: 'jump', KeyZ: 'jump', KeyK: 'jump' };
-const touchState = { left: false, right: false, jump: false };
+const touchState = { left: false, right: false, jump: false, gas: false };
 function syncInput() {
   const k = a => Object.keys(KEYMAP).some(c => KEYMAP[c] === a && keys[c]);
   input.left = k('left') || touchState.left;
   input.right = k('right') || touchState.right;
   input.jump = k('jump') || touchState.jump;
+  input.gas = !!(keys.ArrowUp || keys.KeyW) || touchState.gas;
 }
 addEventListener('keydown', e => {
   if (state === 'story') { if (['Space', 'Enter', 'Escape', 'ArrowRight'].includes(e.code)) { e.preventDefault(); e.code === 'Escape' ? Story.skip() : Story.next(); } return; }
@@ -264,6 +265,8 @@ function setupTouch() {
   jb.addEventListener('touchstart', e => { e.preventDefault(); touchState.jump = true; input.jumpBuf = 8; jb.classList.add('on'); syncInput(); }, { passive: false });
   const up = e => { e.preventDefault(); touchState.jump = false; jb.classList.remove('on'); syncInput(); };
   jb.addEventListener('touchend', up, { passive: false }); jb.addEventListener('touchcancel', up, { passive: false });
+  const gb = $('#gas-btn'), gas = on => e => { e.preventDefault(); touchState.gas = on; gb.classList.toggle('on', on); syncInput(); };
+  gb.addEventListener('touchstart', gas(true), { passive: false }); for (const ev of ['touchend', 'touchcancel']) gb.addEventListener(ev, gas(false), { passive: false });
   $('#pause-btn').addEventListener('touchstart', e => { e.preventDefault(); if (canPause()) pauseGame(); }, { passive: false });
   $('#pause-btn').addEventListener('click', () => { if (canPause()) pauseGame(); });
 }
@@ -2481,7 +2484,7 @@ const Kart = (() => {
   const UNIT = PZ / FOCAL * 1.12;                              // world units per screen px at the kart, so art is drawn at "kart size"
   const VMAX = 150, BOOST = 222, GR = 2.2, HOP = 26, CLEAR = 60; // speeds per frame, gravity, hop, height that clears a banana skin
   const RIVALS = 5, SPIN = 48, STUCK = 60, GO = 170, DARK = '#2b2540';
-  const CLR = { strawberry: '#ffd23f', watermelon: '#5cc43f', orange: '#4fa8f0', pear: '#b06fc8', blueberry: '#ff9a3c', girl_red_hair: '#3fbfae', girl_blonde: '#ff6fa8', girl_blue_dress: '#e8483b', boy_ginger: '#3f6fe0' };
+  const CLR = { strawberry: '#ffd23f', watermelon: '#5cc43f', orange: '#4fa8f0', pear: '#b06fc8', blueberry: '#ff9a3c', girl_red_hair: '#3fbfae', girl_blonde: '#ff6fa8', girl_blue_dress: '#8fd8ff', boy_ginger: '#3f6fe0' };
   // road: [strips, bend (right is +), climb]. ramps, pads: [how far round 0-1, side -1 to 1]. baddies: [how far round, side, who]
   const TRACKS = [
     { id: 'meadow', name: 'Meadow Loop', level: 1, biome: 'meadow', decor: ['tree', 'tree2', 'bush', 'tree', 'flower', 'fence'],
@@ -2631,13 +2634,15 @@ const Kart = (() => {
     p.x += p.vx * Math.min(1.15, k) - (G.littlies || auto || p.air ? 0 : bend * k * k * 0.0026); // bends push the kart outwards
     const edge = G.littlies ? 0.82 : 1.3; if (Math.abs(p.x) > edge) { p.x = Math.sign(p.x) * edge; p.vx = 0; }
     const off = Math.abs(p.x) > 1.04 && !p.air;
-    speed(p, p.boost && !off ? BOOST : off ? VMAX * 0.5 : VMAX, 0.022);
+    const gas = auto || G.littlies || input.gas; // littlies drive by themselves
+    speed(p, p.boost && !off ? BOOST : !gas ? 0 : off ? VMAX * 0.5 : VMAX, 0.022, gas ? 0.055 : 0.02);
+    if (!gas && p.v < 1.5) p.v = 0;
     if (input.jumpBuf > 0) { input.jumpBuf--; if (!p.air && !p.ramp && !p.spin && !auto) { p.air = true; p.vy = HOP; input.jumpBuf = 0; Sound.jump(); } }
   }
-  function speed(r, want, pick) {
-    if (r.stuck) { r.stuck--; want = VMAX * 0.35; } if (r.spin) { r.spin--; want = VMAX * 0.3; }
+  function speed(r, want, pick, drop = 0.055) {
+    if (r.stuck) { r.stuck--; want = Math.min(want, VMAX * 0.35); } if (r.spin) { r.spin--; want = Math.min(want, VMAX * 0.3); }
     if (r.boost) r.boost--; if (r.inv) r.inv--;
-    r.v += (want - r.v) * (want > r.v ? (r.boost ? 0.12 : pick) : 0.055);
+    r.v += (want - r.v) * (want > r.v ? (r.boost ? 0.12 : pick) : drop);
   }
   function driveRival(r, i) { // steady drivers: they ease off when far in front and hurry when far behind, so the race stays close
     const gap = r.z - K.me.z, t = K.track, race = K.phase === 'race'; let k = r.rate;
@@ -2711,7 +2716,7 @@ const Kart = (() => {
     showPanel(['You won!', '2nd place!', '3rd place!'][K.place - 1] || ORD[K.place - 1] + ' place!', `<div class="rating">${[3, 2, 1].map(n => `<span class="${K.place <= n || n === 3 ? 'on' : ''}">★</span>`).join('')}</div><div class="tiles">
       <div class="tile c-green"><b>🏁 ${ORD[K.place - 1]}</b><span>out of ${RIVALS + 1}</span></div><div class="tile c-blue"><b>⏱️ ${secs(K.clock)}</b><span>${K.record ? 'New best time!' : 'Best: ' + secs(bests()[id].t)}</span></div>
       <div class="tile c-yellow"><b>⭐ ${got} / ${K.stars.length}</b><span>Stars grabbed</span></div><div class="tile c-pink"><b>🌟 ${totalStars()}</b><span>Total stars</span></div></div>`,
-      [['🔄 Race again', go(() => race(id))], ['🏎️ Pick a track', go(showPick), 'secondary'], ['🚗 Drive somewhere else', go(leave), 'secondary']], { kind: 'win', emoji: ['🏆', '🥈', '🥉'][K.place - 1] || '🏁' });
+      [['🔄 Race again', go(() => race(id))], ['🏎️ Pick a track', go(showPick), 'secondary'], ['🚗 Drive somewhere else', go(leave), 'secondary']], { kind: 'win many', emoji: ['🏆', '🥈', '🥉'][K.place - 1] || '🏁' });
   }
 
   // ---- drawing. Pictures are made once, bigger than needed, and shrunk with distance
@@ -2747,18 +2752,20 @@ const Kart = (() => {
       if (from >= 0) out.data.set(rgb(from), to); }
     g.putImageData(out, 0, 0);
   }
-  function drawKartArt(id, front) { // about 60 wide and 62 tall
-    const c = CLR[id], seat = id === 'blueberry' ? -4 : FRUIT_IDS.includes(id) ? 0 : 6, sit = -7 + seat;
-    const wheel = (x, w, h) => { box(DARK, x - w / 2, -h, w, h, 4); box('#5d5873', x - w / 2 + 2, -h + 3, w - 4, 2); box('#5d5873', x - w / 2 + 2, -h + 8, w - 4, 2); box('#5d5873', x - w / 2 + 2, -h + 13, w - 4, 2); };
-    if (!front) { wheel(-16, 8, 12); wheel(16, 8, 12); }
-    ctx.drawImage(front ? IMG[id] : backOf(id), 0, 0, 24, 26, -20, sit - 53, 40, 43); // the legs are down inside the kart
-    box(DARK, -20, -24, 40, 20, 6); box(c, -18.5, -22.5, 37, 17, 5); box('rgba(255,255,255,.45)', -16, -21, 32, 3, 1.5); box('rgba(43,37,64,.22)', -18.5, -10, 37, 4.5, 2);
-    if (front) { for (const s of [-1, 1]) { disc(DARK, s * 12, -13, 4.5); disc('#fff6c2', s * 12, -13, 3.2); } }
-    else { for (const s of [-1, 1]) { box('#e8483b', s * 14 - 3, -17, 6, 4, 1.5); disc(DARK, s * 6, -5, 3.6); disc('#9d97b8', s * 6, -5, 2.6); disc('#2b2540', s * 6, -5, 1.5); } }
-    ctx.save(); ctx.translate(0, -14); TILES.starPath(ctx, 0, 0, 5.5, 2.5); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore();
-    wheel(-24, 12, 18); wheel(24, 12, 18);
+  // the pod car from the rest of the game (see drawPodCar), seen from behind or from the front. About 60 wide and 62 tall
+  function drawKartArt(id, front) {
+    const mine = id === G.hero.id, c = mine ? '#e8483b' : CLR[id], stripe = mine ? '#ffd23f' : '#fff6e0', seat = (id === 'blueberry' ? 8 : FRUIT_IDS.includes(id) ? 5 : 3) * 1.5;
+    const dome = () => { ctx.beginPath(); ctx.ellipse(0, -17, 27, 42, 0, Math.PI, 0); };
+    const wheel = x => { box(DARK, x - 6, -15, 12, 16, 4); for (const y of [-12, -7.5, -3]) box('#5d5873', x - 4, y, 8, 1.8); };
+    ctx.fillStyle = 'rgba(170,220,255,.35)'; dome(); ctx.fill();
+    ctx.drawImage(front ? IMG[id] : backOf(id), 0, 0, 24, 26, -18, -seat - 48, 36, 39); // the legs are down inside the car
+    ctx.fillStyle = 'rgba(200,235,255,.18)'; dome(); ctx.fill(); ctx.strokeStyle = DARK; ctx.lineWidth = 2; dome(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.ellipse(-19, -34, 1.6, 8, 0.25, 0, 7); ctx.fill();
+    box(DARK, -30, -21, 60, 18, 4); box(c, -28.5, -19.5, 57, 15, 3); box(stripe, -28.5, -19.5, 57, 3.5, 2); box('rgba(43,37,64,.2)', -28.5, -8, 57, 3.5, 2);
+    for (const q of [-1, 1]) if (front) { disc(DARK, q * 16, -11, 4.4); disc('#fff6c2', q * 16, -11, 3.1); } else { box(DARK, q * 16 - 4.5, -14.5, 9, 6, 2); box(mine ? '#ffb38a' : '#ff5a4a', q * 16 - 3.5, -13.5, 7, 4, 1.5); disc(DARK, q * 6, -4.5, 3.6); disc('#9d97b8', q * 6, -4.5, 2.5); disc(DARK, q * 6, -4.5, 1.4); }
+    wheel(-22); wheel(22);
   }
-  const kartArt = (id, front) => art('kart_' + id + front, 64, 66, () => drawKartArt(id, front));
+  const kartArt = (id, front) => art('kart_' + id + front + (id === G.hero.id), 64, 66, () => drawKartArt(id, front));
   function drawThing(o, x, y, s) {
     if (o.type === 'arrow') { stamp(art('arrow' + o.v, 40, 40, () => { box('#7a4a22', -12, -14, 4, 14); box('#7a4a22', 8, -14, 4, 14); box(DARK, -19, -37, 38, 26, 4); box('#ffd23f', -17, -35, 34, 22, 3);
       for (const q of [-7, 5]) { const d = o.v, a = q * d; poly('#e8483b', a - 5 * d, -32, a, -32, a + 6 * d, -24, a, -16, a - 5 * d, -16, a + 1 * d, -24); } }), x, y, s * 1.3); return; }
@@ -2870,21 +2877,22 @@ const Kart = (() => {
     // little map with everyone on it
     const cx = VW - 40, cy = 84, R = 56, at = r => t.mini[Math.floor(mod(r.z, t.len) / SEG)]; ctx.lineJoin = 'round';
     for (const [w, c] of [[6, 'rgba(43,37,64,.75)'], [3, '#fff']]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); t.mini.forEach((p, i) => { if (i % 8 === 0) ctx.lineTo(cx + p[0] * R, cy + p[1] * R); }); ctx.closePath(); ctx.stroke(); }
-    for (const r of [...K.rivals, K.me]) { const p = at(r), me = r === K.me; disc(DARK, cx + p[0] * R, cy + p[1] * R, me ? 5 : 3.4); disc(me ? '#e8483b' : CLR[r.id], cx + p[0] * R, cy + p[1] * R, me ? 3.8 : 2.4); }
+    for (const r of [...K.rivals, K.me]) { const p = at(r), me = r === K.me; disc(DARK, cx + p[0] * R, cy + p[1] * R, me ? 5 : 3.4); disc(me ? '#ff3b2c' : CLR[r.id], cx + p[0] * R, cy + p[1] * R, me ? 3.8 : 2.4); }
     if (K.phase === 'count' || (K.phase === 'race' && K.t < 45)) { // start lights: three red, then green
       const go = K.phase === 'race', y = 44; box(DARK, mid() - 48, y - 17, 96, 34, 14);
       [50, 90, 130].forEach((n, i) => { const lit = go || K.t >= n; disc(go ? '#5cf05c' : lit ? '#ff4a3c' : '#5d5873', mid() + (i - 1) * 30, y, 11); if (lit) disc('rgba(255,255,255,.55)', mid() + (i - 1) * 30 - 3, y - 4, 3); });
       if (!go && !G.littlies) box('rgba(43,37,64,.72)', mid() - 118, 64, 236, 40, 12);
       if (go && !G.littlies) text('GO!', mid(), 68, { size: 26, align: 'center', color: '#8be06a' });
-      if (!go && !G.littlies) { text(t.name, mid(), 68, { size: 15, align: 'center', color: '#ffd23f' }); text(isTouch ? '◀ ▶ steer    JUMP hops over things' : 'Arrows steer    Space hops over things', mid(), 88, { size: 9, align: 'center' }); }
+      if (!go && !G.littlies) { text(t.name, mid(), 68, { size: 15, align: 'center', color: '#ffd23f' }); text(isTouch ? 'Hold GAS to go    ◀ ▶ steer    JUMP hops' : 'Hold Up to go    Left, Right steer    Space hops', mid(), 88, { size: 9, align: 'center' }); }
     }
+    if (K.phase === 'race' && !G.littlies && K.t > 70 && K.me.v < 6 && !K.msg && (K.t >> 4) % 3) text(isTouch ? 'Hold GAS to go!' : 'Hold the Up arrow to go!', mid(), 66, { size: 16, align: 'center', color: '#8be06a' });
     if (K.msg) text(K.msg.text, mid(), K.phase === 'done' ? 56 : 66, { size: K.phase === 'done' ? 28 : 18, align: 'center', color: K.msg.color });
     if (K.phase === 'done') for (let i = 0; i < 50; i++) { ctx.fillStyle = ['#ffd23f', '#ff6fa8', '#8be06a', '#7ec8ff', '#b48cff'][i % 5]; ctx.fillRect((hash(i) * VW + Math.sin(K.done * 0.05 + i) * 12), (hash(i + 60) * VH + K.done * (1 + hash(i + 9))) % VH, 4, 5); }
     if (G.littlies && K.done > 140) { ctx.fillStyle = `rgba(43,37,64,${clamp((K.done - 140) / 28, 0, 1)})`; ctx.fillRect(0, 0, VW, VH); }
   }
   const mid = () => VW / 2;
   function drawStand(x, y) { // on the driving map: a chequered flag and a parked kart
-    ctx.save(); ctx.translate(x, y); box('#7a4a22', -2, -62, 4, 62); for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) box((i + j) % 2 ? '#fff' : DARK, 2 + i * 7, -62 + j * 7 + Math.sin(i * 0.8) * 2, 7, 7); ctx.imageSmoothingEnabled = true; stamp(kartArt(G ? G.hero.id : settings.hero, true), -30, 4, 0.75); ctx.imageSmoothingEnabled = false; ctx.restore();
+    ctx.save(); ctx.translate(x, y); box('#7a4a22', -2, -62, 4, 62); for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) box((i + j) % 2 ? '#fff' : DARK, 2 + i * 7, -62 + j * 7 + Math.sin(i * 0.8) * 2, 7, 7); ctx.imageSmoothingEnabled = true; ctx.restore(); drawPodCar(x - 34, y, FRUIT_IDS.find(id => id !== settings.hero));
   }
   return { start, race, leave, kartArt, showPick, pickKey, update, render, drawStand, build, TRACKS, SEG, get data() { return K; }, get racing() { return !!K && (K.phase === 'count' || K.phase === 'race'); } };
 })();
@@ -2936,7 +2944,7 @@ function fitMenu() {
 }
 function showMenu() {
   state = 'menu'; Music.stop(); G = null;
-  $('#menu').classList.remove('hidden'); $('#panel').classList.add('hidden'); $('#touch').classList.add('hidden'); $('#kart-pick').classList.add('hidden'); document.body.classList.remove('farm');
+  $('#menu').classList.remove('hidden'); $('#panel').classList.add('hidden'); $('#touch').classList.add('hidden'); $('#kart-pick').classList.add('hidden'); document.body.classList.remove('farm', 'kart');
   const best = getBest();
   $('#best').textContent = best.levels || best.stars ? `Best: ${best.levels} level${best.levels === 1 ? '' : 's'} completed, ${best.stars} stars` : '';
   $('#version').textContent = 'Game version ' + GAME_VERSION;
@@ -2948,7 +2956,7 @@ function openGame(driving) { // hide the menus and show the right touch controls
   saveSettings();
   $('#menu').classList.add('hidden'); $('#panel').classList.add('hidden');
   if (isTouch) $('#touch').classList.remove('hidden');
-  document.body.classList.toggle('driving', driving); document.body.classList.remove('farm');
+  document.body.classList.toggle('driving', driving); document.body.classList.remove('farm', 'kart');
   if (document.activeElement) document.activeElement.blur();
 }
 // the driving game: choose the next world by driving there
@@ -2959,7 +2967,7 @@ function startDrive(run) {
 function startGame(seed, run, world) {
   openGame(false);
   newGame(seed, run && Object.assign({}, run), world);
-  if (G.L.kart) { state = 'kart'; acc = 0; resize(); Kart.start(); return; }
+  if (G.L.kart) { state = 'kart'; document.body.classList.toggle('kart', !G.littlies); acc = 0; resize(); Kart.start(); return; }
   const farm = G.L.farm;
   if (farm) Farm.start();
   document.body.classList.toggle('farm', !!farm);
@@ -2985,7 +2993,7 @@ function pauseGame() {
     const id = Kart.data.track.id, go = fn => () => { resumeGame(); fn(); };
     showPanel('Paused', '<div class="say">The karts are waiting for you.</div>', [['▶ Keep racing', resumeGame], ['🔄 Start again', go(() => Kart.race(id)), 'secondary'],
       ['🏎️ Pick a track', go(Kart.showPick), 'secondary'], ['🚗 Leave the races', go(Kart.leave), 'secondary'],
-      [Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleMute, 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'pause', emoji: '🏎️' });
+      [Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleMute, 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'pause many', emoji: '🏎️' });
     return;
   }
   showPanel('Paused', `<div class="chips"><span class="chip c-blue">🏁 Level ${G.run.level}</span><span class="chip c-yellow">⭐ ${totalStars()}</span>${G.littlies ? '' : `<span class="chip c-pink">❤️ ${G.lives} ${G.lives === 1 ? 'life' : 'lives'}</span>`}</div>`, [
@@ -3008,7 +3016,7 @@ function showPanel(title, body, buttons, opt = {}) {
   if (opt.emoji) { const e = document.createElement('span'); e.className = 'panel-emoji'; e.textContent = opt.emoji; top.appendChild(e); }
   if (G && G.hero) top.appendChild(heroPic(G.hero.id));
   const fx = $('#confetti'); fx.innerHTML = '';
-  if (opt.kind === 'win') for (let i = 0; i < 40; i++) { const d = document.createElement('i');
+  if (/win/.test(opt.kind)) for (let i = 0; i < 40; i++) { const d = document.createElement('i');
     d.style.left = Math.random() * 100 + '%'; d.style.background = ['#ffd23f', '#ff6fa8', '#8be06a', '#7ec8ff', '#b48cff'][i % 5];
     d.style.animationDelay = (Math.random() * 1.2).toFixed(2) + 's'; d.style.animationDuration = (2 + Math.random() * 1.5).toFixed(2) + 's'; fx.appendChild(d); }
   const box = $('#panel-buttons'); box.innerHTML = '';

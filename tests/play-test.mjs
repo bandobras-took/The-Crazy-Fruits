@@ -662,15 +662,15 @@ async function openKarts(littlies, viewport, extra) { // drives through the Kart
   await driveToKarts(o.page);
   return o;
 }
-// Races until the finish. how: 'steer' = keep to the middle and line up with ramps, using the arrow keys; 'right' = only hold right; 'none' = touch nothing.
+// Races until the finish. how: 'steer' = hold the gas, keep to the middle and line up with ramps, using the arrow keys; 'right' = only hold right; 'none' = touch nothing.
 const raceTo = (page, id, how) => page.evaluate(([id, how]) => { const T = __tcf, key = (code, on) => dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
   T.Kart.race(id); const K = T.Kart.data, len = K.track.len, seen = { air: 0, boost: 0, spin: 0, thrown: 0, whacked: 0, bad: 0, text: 0 }; let n = 0, stick = 0;
-  if (how === 'right') key('ArrowRight', true);
+  if (how === 'right') key('ArrowRight', true); if (how === 'steer') key('ArrowUp', true);
   for (; n < 20000 && K.phase !== 'done'; n++) { const m = K.me, pos = ((m.z % len) + len) % len;
     if (how === 'steer') { const r = K.track.rampList.find(r => r.s * 200 > pos && r.s * 200 - pos < 6000), d = (r ? r.x : 0) - m.x; key('ArrowRight', d > 0.06); key('ArrowLeft', d < -0.06); }
     T.step(1); if (m.big) seen.air++; if (m.boost) seen.boost++; if (m.spin || m.stuck) seen.spin++; seen.thrown = Math.max(seen.thrown, K.items.length); if (K.whack === 1) seen.whacked++;
     if (K.msg) seen.text++; for (const r of K.all) if (!Number.isFinite(r.x + r.y + r.z + r.v) || Math.abs(r.x) > 1.5) seen.bad++; }
-  key('ArrowRight', false); key('ArrowLeft', false);
+  key('ArrowRight', false); key('ArrowLeft', false); key('ArrowUp', false);
   return { ...seen, n, phase: K.phase, place: K.place, secs: K.clock / 60, stars: K.stars.filter(s => s.got).length, laps: Math.floor(K.me.z / len) }; }, [id, how]);
 
 await test('kart races: four tracks to pick, by mouse or keyboard, and a way back to the map', async () => {
@@ -730,6 +730,19 @@ await test('kart races: a banana skin spins you round, and hopping clears it', a
   await page.close();
 });
 
+await test('kart races: the pause and result panels fit on the screen without scrolling', async () => {
+  for (const [w, h, extra] of [[960, 544, {}], [740, 360, { hasTouch: true, isMobile: true }], [390, 844, { hasTouch: true, isMobile: true }]]) {
+    const { page, errors } = await openKarts(false, { width: w, height: h }, extra);
+    const fits = async what => { await page.waitForSelector('#panel:not(.hidden)'); const s = await page.evaluate(() => { const p = document.querySelector('.panel-inner'); return [p.scrollHeight, p.clientHeight]; }); assert(s[0] <= s[1] + 1, `${w}x${h} ${what}: ${s[0]}px of panel in ${s[1]}px`); };
+    await page.evaluate(() => __tcf.Kart.race('meadow'));
+    await page.keyboard.press('KeyP'); await fits('pause'); await clickPanelButton(page, 0);
+    await page.evaluate(() => { const K = __tcf.Kart.data; __tcf.step(200); K.me.z = K.track.len * 3 - 100; K.me.v = 150; __tcf.step(200); });
+    await fits('result');
+    assert(errors.length === 0, errors.join(' | '));
+    await page.close();
+  }
+});
+
 await test('kart races: baddies switched off on the menu stay away', async () => {
   const { page } = await openMenu();
   for (let i = 0; i < 4; i++) await page.click(`#baddies .baddie >> nth=${i}`);
@@ -759,13 +772,23 @@ await test('kart races: steer and jump by touch, and the track picker fits a pho
     const out = await page.evaluate(() => [...document.querySelectorAll('#kart-pick button')].filter(b => { const r = b.getBoundingClientRect(); return r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight; }).length);
     assert(!out, `${w}x${h}: ${out} buttons are off the screen`);
     await page.tap('.kart-track[data-track=meadow]');
-    await page.evaluate(() => { __tcf.step(260); __tcf.Kart.data.me.x = 0; });
+    const hit = await page.evaluate(() => { const all = ['#gas-btn', '#jump-btn', '#pad', '#pause-btn'].map(s => [s, document.querySelector(s).getBoundingClientRect()]);
+      return all.flatMap(([s, a], i) => [...(a.width && a.left >= 0 && a.right <= innerWidth ? [] : [s + ' off screen']), ...all.slice(i + 1).filter(([, b]) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top).map(([q]) => s + ' on ' + q)]); });
+    assert(!hit.length, `${w}x${h}: ${hit}`);
+    const gas = on => page.evaluate(on => { const b = document.querySelector('#gas-btn'), t = new Touch({ identifier: 3, target: b }); b.dispatchEvent(new TouchEvent(on ? 'touchstart' : 'touchend', { touches: on ? [t] : [], changedTouches: [t], bubbles: true, cancelable: true })); }, on);
+    await step(page, 260);
+    assert(await page.evaluate(() => __tcf.Kart.data.me.v) === 0, 'the car moved without the gas pedal');
+    await gas(true); await step(page, 90);
+    assert(await page.evaluate(() => __tcf.Kart.data.me.v) > 100, 'the GAS button did not make it go');
+    await page.evaluate(() => { __tcf.Kart.data.me.x = 0; });
     await page.evaluate(() => { const b = document.querySelector('#pad .left'), r = b.getBoundingClientRect(), t = new Touch({ identifier: 1, target: b, clientX: r.left + 20, clientY: r.top + 20 });
       b.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true })); __tcf.step(20);
       b.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t], bubbles: true, cancelable: true })); });
     assert(await page.evaluate(() => __tcf.Kart.data.me.x) < -0.1, 'the left button did not steer');
     await page.evaluate(() => { const b = document.querySelector('#jump-btn'), t = new Touch({ identifier: 2, target: b }); b.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true })); __tcf.step(3); });
     assert(await page.evaluate(() => __tcf.Kart.data.me.y) > 0, 'the JUMP button did not hop');
+    await gas(false); await step(page, 400);
+    assert(await page.evaluate(() => __tcf.Kart.data.me.v) === 0, 'letting go of GAS did not stop the car');
     assert(errors.length === 0, errors.join(' | '));
     await page.close();
   }

@@ -242,6 +242,17 @@ button.small { border-radius: 999px; }
 #littlies.on { background: #3fbf5a; border-color: #ffd23f; box-shadow: 0 0 0 3px #ffd23f; }
 @media (max-height: 520px) and (orientation: landscape) { #littlies { font-size: 13px; } }
 
+/* kart races: hold GAS to go, with JUMP beside it */
+#gas-btn {
+  display: none; position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: 18px; width: 100px; height: 112px; border-radius: 22px 22px 34px 34px;
+  align-items: center; justify-content: center; font: bold 24px var(--kid-font); color: #fff; text-shadow: 2px 2px 0 #2b2540; pointer-events: auto; touch-action: none;
+  border: 4px solid #fff; background: repeating-linear-gradient(180deg, rgba(63,191,90,.8) 0 14px, rgba(47,150,70,.8) 14px 20px); transform-origin: bottom;
+}
+#gas-btn.on { background: #ffd23f; transform: perspective(300px) rotateX(24deg); }
+body.kart #gas-btn { display: flex; }
+body.kart #jump-btn { right: calc(max(18px, env(safe-area-inset-right)) + 114px); width: 88px; height: 88px; background: rgba(43,37,64,.45); }
+@media (max-width: 520px) { body.kart #jump-btn { right: 24px; bottom: 144px; } } /* phone held upright: above GAS */
+
 /* kart races: pick a track */
 .kart-inner { width: min(860px, 96vw); margin: auto; padding: 8px; text-align: center; }
 .kart-inner h2 { font-size: 28px; margin: 4px 0 10px; color: #ffd23f; text-shadow: 2px 2px 0 #e8483b, 4px 4px 0 #2b2540; }
@@ -253,3 +264,11 @@ button.small { border-radius: 999px; }
 #kart-back:focus { outline: 3px solid #ffd23f; }
 @media (max-width: 620px) { #kart-tracks { grid-template-columns: 1fr 1fr; } }
 @media (max-height: 520px) and (orientation: landscape) { .kart-inner h2 { font-size: 20px; margin: 0 0 6px; } .kart-track b { font-size: 13px; } .kart-track span { font-size: 12px; } #kart-tracks { margin-bottom: 8px; } }
+body.kart #jump-btn.on { background: rgba(255,210,63,.65); }
+/* panels with a lot of buttons: side by side, so nothing needs scrolling */
+.panel-inner.many { width: min(600px, 94vw); }
+.many #panel-buttons { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.many #panel-buttons button { min-width: 0; font-size: 18px; } .many #panel-buttons button.secondary { font-size: 16px; }
+.many .tiles { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 520px) { .many .tiles { grid-template-columns: 1fr 1fr; } }
+@media (max-height: 520px) { .many #panel-buttons button { font-size: 15px; } .many #panel-buttons button.secondary { font-size: 14px; } }

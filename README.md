@@ -134,13 +134,13 @@ Follow the road left from the roundabout to the **Kart Races** gate, then pick a
 
 <p align="center"><img src="docs/img/kart-tracks.png" alt="Meadow Loop, Dune Jump Dash, Candy Twister and Cackle Castle Night" width="620"></p>
 
-- **Three laps against five rivals.** Your kart drives by itself: you steer, and press **JUMP** to hop.
+- **Three laps against five rivals.** You race in your own fruit car. Hold **GAS** to go, steer, and press **JUMP** to hop.
 - **Boost pads** (red with yellow arrows) make you zoom. **Ramps** send you flying through an arc of stars, with a little boost when you land.
 - **Watch the side of the road!** The baddies throw banana skins, broccoli, sticky goo and spiky balls. Captain Cackle and The Mauve Wizard wait on the castle track. A red spot shows where each thing will land: steer round it or hop over it.
 - Baddies you switch off on the menu stay away here too (but not the two bosses).
 - The game remembers your **best time and place** on every track. Stars count towards your total.
 
-In Littlies mode the kart can't leave the road, the hockey stick bats everything away, there are two laps, and there's no clock or place to worry about.
+In Littlies mode the car goes by itself and can't leave the road, the hockey stick bats everything away, there are two laps, and there's no clock or place to worry about.
 
 ---
 
@@ -179,7 +179,7 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 | Jet pack (at 25 stars) | Click the flashing button or press Enter, then hold jump to fly | Tap the flashing button, then hold **JUMP** to fly |
 | Spin, feed and pet (petting zoo) | E or Enter, or click the round button | Tap the round button next to **JUMP** |
 | Go riding (on a horse) | R, or click the button | Tap **🏇 Go riding!** |
-| Kart races | ← → or A / D to steer, Space to hop | ◀ ▶ to steer, **JUMP** to hop |
+| Kart races | Hold ↑ or W to go, ← → or A / D to steer, Space to hop | Hold **GAS** to go, ◀ ▶ to steer, **JUMP** to hop |
 | Pause | P or Esc | ❚❚ button, top right |
 | Full screen | ⛶ button on the menu | ⛶ button on the menu |
 
