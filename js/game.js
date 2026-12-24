@@ -60,6 +60,8 @@ const BIOME_IDS = Object.keys(BIOMES);
 // The petting zoo looks like a world on the map but has its own rules (see Farm), so it is never picked for a normal level.
 BIOMES.farm = Object.assign({}, BIOMES.meadow, { name: 'Petting Zoo', sky: ['#6cc0f5', '#c4e9ff', '#fff6dc'], hill1: '#c4e08a', hill2: '#a4d068',
   top: ['#84cc4a', '#5a9f34', '#b4e87a'], dirt: ['#b07a45', '#93602f', '#c99560'] });
+// The kart tracks sit behind one gate on the map; each track then borrows the look of a real world (see Kart).
+BIOMES.kart = Object.assign({}, BIOMES.meadow, { name: 'Kart Races', top: ['#9d97b8', '#7b7596', '#c4bfda'], leaf: ['#e8483b', '#ffd23f', '#e8483b'] });
 const biome = () => BIOMES[(G && G.L.biome) || 'meadow'];
 
 // ---------------------------------------------------------------- helpers
@@ -74,7 +76,7 @@ function rng(seed) {
 
 // ---------------------------------------------------------------- canvas
 const canvas = $('#game');
-const ctx = canvas.getContext('2d');
+let ctx = canvas.getContext('2d'); // Kart points this at a small canvas for a moment while it makes its pictures
 let VW = 480;
 function resize() {
   const ar = innerWidth / innerHeight;
@@ -90,7 +92,7 @@ function resize() {
 // ---------------------------------------------------------------- images
 const IMG = {};
 const ASSET_V = 17; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v25';
+const GAME_VERSION = 'v26';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -173,6 +175,11 @@ const Music = {
              67,67,67,0,67,67,67,0, 67,67,72,0,74,0,76,0, 72,76,79,0,0,0,77,76, 74,0,72,0,76,0,72,0],
       bass: [48,0,55,0,48,0,55,0, 48,0,55,0,48,0,55,0, 48,0,55,0,48,0,55,0, 43,0,50,0,43,0,50,0,
              48,0,55,0,48,0,55,0, 48,0,55,0,48,0,55,0, 48,0,55,0,48,0,55,0, 43,0,50,0,48,0,48,0] },
+    kart: { step: 0.115,
+      mel:  [72,0,72,76,0,79,0,76, 81,0,79,0,76,0,74,0, 72,0,72,76,0,79,0,84, 83,0,79,0,74,0,0,0,
+             77,0,77,81,0,84,0,81, 79,0,76,0,72,0,76,0, 74,0,76,77,0,79,0,81, 83,0,86,0,79,0,0,0],
+      bass: [48,0,55,48,0,55,48,0, 45,0,52,45,0,52,45,0, 48,0,55,48,0,55,48,0, 43,0,50,43,0,50,43,0,
+             53,0,60,53,0,60,53,0, 48,0,55,48,0,55,48,0, 50,0,57,50,0,57,50,0, 43,0,50,43,0,50,43,0] },
     story: { step: 0.2,
       mel:  [76,0,79,0,81,0,79,76, 74,0,72,0,74,0,0,0, 76,0,79,0,84,0,81,79, 76,0,74,0,72,0,0,0],
       bass: [48,0,0,0,52,0,0,0, 43,0,0,0,47,0,0,0, 45,0,0,0,48,0,0,0, 43,0,0,0,48,0,0,0] },
@@ -197,7 +204,7 @@ const Music = {
 };
 
 // ---------------------------------------------------------------- input
-const canPause = () => state === 'play' || state === 'drive' || state === 'farm';
+const canPause = () => state === 'play' || state === 'drive' || state === 'farm' || (state === 'kart' && Kart.racing);
 const input = { left: false, right: false, jump: false, jumpBuf: 0 };
 const keys = {};
 const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
@@ -212,9 +219,10 @@ function syncInput() {
 addEventListener('keydown', e => {
   if (state === 'story') { if (['Space', 'Enter', 'Escape', 'ArrowRight'].includes(e.code)) { e.preventDefault(); e.code === 'Escape' ? Story.skip() : Story.next(); } return; }
   if (state === 'drive' && Drive.key(e.code, true)) { e.preventDefault(); return; }
+  if (state === 'kart' && Kart.data.phase === 'pick') { if (Kart.pickKey(e.code)) e.preventDefault(); return; }
   if (KEYMAP[e.code]) {
     e.preventDefault();
-    if (KEYMAP[e.code] === 'jump' && !keys[e.code]) input.jumpBuf = 8;
+    if (KEYMAP[e.code] === 'jump' && !keys[e.code] && !(state === 'kart' && (e.code === 'ArrowUp' || e.code === 'KeyW'))) input.jumpBuf = 8;
     keys[e.code] = true; syncInput();
   }
   if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
@@ -496,7 +504,7 @@ function newGame(seed, run, world) {
   const hero = HEROES.find(h => h.id === settings.hero) || HEROES[0];
   const kinds = Object.keys(MINIONS).filter(k => settings.enabled[k]);
   seed = seed == null ? (Math.random() * 1e9) | 0 : seed;
-  const L = world === 'farm' ? Farm.level() : generateLevel(seed, kinds, run.level, run.prevBiome, world, settings.littlies);
+  const L = world === 'farm' ? Farm.level() : world === 'kart' ? Object.assign(Farm.level(), { farm: false, kart: true }) : generateLevel(seed, kinds, run.level, run.prevBiome, world, settings.littlies);
   G = { L, seed, hero, run, littlies: settings.littlies, stars: 0, squashed: 0, lives: run.lives, frame: 0, time: 0,
     cam: 0, parts: [], pops: [], texts: [], bumps: [], projs: [], boss: null, trophy: null,
     arena: false, bossDone: false, banner: 0, msg: null, shake: 0, nextLifeAt: (Math.floor(run.stars / 50) + 1) * 50,
@@ -578,6 +586,7 @@ function update() {
   if (state === 'outro') { updateOutro(); return; }
   if (state === 'ride') { updateRide(); return; }
   if (state === 'farm') { Farm.update(); return; }
+  if (state === 'kart') { Kart.update(); return; }
   G.time++;
   updatePlatforms();
   updatePlayer();
@@ -1278,6 +1287,7 @@ function text(str, x, y, opt = {}) {
 }
 function render() {
   if (G.L.farm) { Farm.render(); return; }
+  if (G.L.kart) { Kart.render(); return; }
   ctx.imageSmoothingEnabled = false;
   const L = G.L;
   let cam = Math.round(G.cam);
@@ -1766,7 +1776,8 @@ const Drive = (() => {
     { id: 'candy',  short: 'Candy',  x: 1530, y: 280, bx: 1230, by: 240 },
     { id: 'desert', short: 'Desert', x: 270, y: 900, bx: 540, by: 960 },
     { id: 'jungle', short: 'Jungle', x: 1530, y: 900, bx: 1260, by: 960 },
-    { id: 'farm',   short: 'Zoo',    x: 900, y: 905, bx: 820, by: 730 }, // last: the fruit traffic only uses the first 5 roads
+    { id: 'farm',   short: 'Zoo',    x: 900, y: 905, bx: 820, by: 730 }, // after the worlds: the fruit traffic only uses the first 5 roads
+    { id: 'kart',   short: 'Karts',  x: 285, y: 590, bx: 590, by: 640 },
   ];
   const STEPS = 48, dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
   for (const g of GATES) { g.road = [];
@@ -1809,8 +1820,8 @@ const Drive = (() => {
     if (!map) buildMap();
     run = Object.assign({ level: 1, stars: 0, lives: START_LIVES, squashed: 0 }, run);
     const from = GATES.find(g => g.id === (run.from || run.prevBiome));
-    // the zoo stays open, so start far enough back that its gate doesn't pull the car straight in again
-    const p = !from ? { x: HX, y: HY + 62 } : from.id === 'farm' ? from.road[STEPS - 22] : from.road[STEPS - 10];
+    // the zoo and the kart tracks stay open, so start far enough back that its gate doesn't pull the car straight in again
+    const p = !from ? { x: HX, y: HY + 62 } : from.id === 'farm' || from.id === 'kart' ? from.road[STEPS - 22] : from.road[STEPS - 10];
     delete run.from;
     D = { run, t: 0, phase: 'drive', pt: 0, to: null, msg: null, parts: [], boost: 0, wet: 0, honk: 0, onRoad: true,
       car: { x: p.x, y: p.y, vx: 0, vy: 0, dir: from && from.x < HX ? 1 : from ? -1 : 1 }, stars: [], pads: [], puddles: [], cones: [], cars: [] };
@@ -1916,7 +1927,7 @@ const Drive = (() => {
     for (const s of D.stars) if (!s.got && seen(s)) drawStar(s.x, s.y + Math.sin(D.t * 0.08 + s.x) * 2, 8, D.t * 0.05 + s.x, 1, true);
     // everything that stands up, drawn from back to front
     const things = trees.filter(seen).map(t => ({ y: t.y, f: () => drawFarTree(t.B, t.x, t.y - 6, t.r, t.i) }));
-    for (const g of GATES) if (seen(g)) { things.push({ y: g.y - 4, f: () => drawGate(g) }); if (g.id === 'farm') things.push({ y: g.y - 20, f: () => Farm.drawBarn(g.x + 112, g.y - 20, 0.6) }); }
+    for (const g of GATES) if (seen(g)) { things.push({ y: g.y - 4, f: () => drawGate(g) }); if (g.id === 'farm') things.push({ y: g.y - 20, f: () => Farm.drawBarn(g.x + 112, g.y - 20, 0.6) }); if (g.id === 'kart') things.push({ y: g.y - 10, f: () => Kart.drawStand(g.x - 100, g.y - 10) }); }
     for (const k of D.cones) if (!k.hit || k.life > 0) things.push({ y: k.y, f: () => { ctx.save(); ctx.translate(k.x, k.y); ctx.rotate(k.a || 0); ctx.fillStyle = '#ff7a2c'; ctx.beginPath(); ctx.moveTo(-7, 4); ctx.lineTo(0, -14); ctx.lineTo(7, 4); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(-4, -5, 8, 3); ctx.restore(); } });
     for (const o of D.cars) things.push({ y: o.y, f: () => { drawCar(o.x, o.y - (o.bump > 80 ? Math.sin((110 - o.bump) / 30 * Math.PI) * 14 : 0), o.id, o.flip ? -1 : 1); if (o.bump > 60) text('BEEP!', o.x, o.y - 52, { size: 8, align: 'center', color: '#ffd23f' }); } });
     things.push({ y: HY + 10, f: () => { ctx.fillStyle = '#9d97b8'; ctx.fillRect(HX - 10, HY - 12, 20, 20); drawStar(HX, HY - 30, 20, 0, 1, true); } });
@@ -2462,6 +2473,422 @@ const Farm = (() => {
   return { level, start, update, render, act, target, drawBarn, goRiding, endShow, COURSE, get data() { return F; }, KINDS, FOODS, WHEEL, EXIT };
 })();
 
+// ---------------------------------------------------------------- kart racing: race five rivals round one of four tracks, seen from behind the kart
+// The road is a ring of short flat strips. Each has a bend and a height, and they are drawn from the far end to the near end.
+const Kart = (() => {
+  const SEG = 200, RW = 1500, VIEW = 190;               // strip length and half the road's width (world units), strips drawn
+  const CAM_H = 1100, PZ = 2100, FOCAL = 230, HOR = 105; // camera height, how far the kart is ahead of the camera, zoom, horizon in px
+  const UNIT = PZ / FOCAL * 1.12;                              // world units per screen px at the kart, so art is drawn at "kart size"
+  const VMAX = 150, BOOST = 222, GR = 2.2, HOP = 26, CLEAR = 60; // speeds per frame, gravity, hop, height that clears a banana skin
+  const RIVALS = 5, SPIN = 48, STUCK = 60, GO = 170, DARK = '#2b2540';
+  const CLR = { strawberry: '#ffd23f', watermelon: '#5cc43f', orange: '#4fa8f0', pear: '#b06fc8', blueberry: '#ff9a3c', girl_red_hair: '#3fbfae', girl_blonde: '#ff6fa8', girl_blue_dress: '#e8483b', boy_ginger: '#3f6fe0' };
+  // road: [strips, bend (right is +), climb]. ramps, pads: [how far round 0-1, side -1 to 1]. baddies: [how far round, side, who]
+  const TRACKS = [
+    { id: 'meadow', name: 'Meadow Loop', level: 1, biome: 'meadow', decor: ['tree', 'tree2', 'bush', 'tree', 'flower', 'fence'],
+      road: ['#8c86a8', '#857fa1'], kerb: ['#e8483b', '#ffffff'], grass: ['#7fd05c', '#6fc04e'],
+      map: [[110, 0, 0], [120, 2.6, 0], [90, 0, 1300], [130, 2.6, -700], [70, -2, 0], [100, 0, 900], [150, 3, -1500], [90, 0, 0], [130, 2.8, 0], [80, 0, 0]],
+      ramps: [[0.3, 0.35], [0.7, -0.35]], pads: [[0.06, 0], [0.42, -0.45], [0.55, 0.4], [0.9, 0.3]],
+      foes: [[0.2, 1, 'banana'], [0.49, -1, 'broccoli'], [0.63, 1, 'banana'], [0.84, -1, 'green_blob']] },
+    { id: 'desert', name: 'Dune Jump Dash', level: 2, biome: 'desert', decor: ['cactus', 'palm', 'cactus', 'rock', 'cactus2', 'drygrass'],
+      road: ['#c98f52', '#c08648'], kerb: ['#7a4a22', '#fff0bf'], grass: ['#f4d98f', '#ebcb7a'],
+      map: [[90, 0, 0], [80, 0, 1500], [90, 3, -1300], [90, 0, 1700], [110, -3, -1500], [90, 4, 900], [80, 0, -1300], [150, 4, 1200], [90, -2.5, -600], [80, 0, 900], [130, 4.2, -1500], [90, 0, 0]],
+      ramps: [[0.09, -0.3], [0.25, 0.4], [0.46, 0], [0.66, -0.4], [0.93, 0.2]], pads: [[0.05, 0.3], [0.205, 0], [0.42, -0.3], [0.6, 0.4], [0.8, -0.3]],
+      foes: [[0.17, -1, 'spikey'], [0.36, 1, 'banana'], [0.55, -1, 'banana'], [0.74, 1, 'spikey'], [0.86, -1, 'broccoli']] },
+    { id: 'candy', name: 'Candy Twister', level: 2, biome: 'candy', decor: ['lolly', 'cane', 'gumdrop', 'lolly', 'gumdrop', 'cane'],
+      road: ['#a8754f', '#9c6a45'], kerb: ['#ffffff', '#ff6fa8'], grass: ['#ffc7e4', '#ffb3d9'],
+      map: [[90, 0, 0], [80, 4, 0], [70, -4, 600], [90, 4.5, 0], [70, 0, -600], [80, -4.5, 0], [110, 5, 900], [70, 0, 0], [70, -4, -900], [70, 4, 0], [90, 4.5, 800], [80, -4, 0], [100, 5, -800], [90, 0, 0]],
+      ramps: [[0.31, 0], [0.55, 0.35], [0.94, -0.3]], pads: [[0.05, -0.3], [0.27, 0.3], [0.5, 0], [0.72, 0.3], [0.9, 0]],
+      foes: [[0.12, 1, 'green_blob'], [0.22, -1, 'banana'], [0.4, 1, 'broccoli'], [0.63, -1, 'green_blob'], [0.76, 1, 'banana'], [0.85, -1, 'spikey']] },
+    { id: 'castle', name: 'Cackle Castle Night', level: 3, biome: 'jungle', night: true, decor: ['torch', 'deadtree', 'tower', 'torch', 'pumpkin', 'deadtree'],
+      road: ['#7b7596', '#716b8c'], kerb: ['#ffd23f', '#5a3f8a'], grass: ['#46695a', '#3d5e50'],
+      map: [[90, 0, 0], [90, 4.5, 1200], [70, -4, 0], [90, 0, -1200], [100, 5, 600], [70, 0, 900], [80, -5, -1000], [100, 4, 0], [70, -4.5, 900], [110, 5, -1400], [80, 0, 1000], [120, 5.2, -1000], [90, 0, 0]],
+      ramps: [[0.27, 0.3], [0.43, -0.3], [0.8, 0], [0.93, 0.35]], pads: [[0.04, 0], [0.23, -0.3], [0.38, 0.3], [0.58, 0], [0.77, 0.3], [0.9, -0.3]],
+      foes: [[0.11, 1, 'boss_red_hair'], [0.18, -1, 'banana'], [0.34, 1, 'spikey'], [0.5, -1, 'boss_purple_cape'], [0.62, 1, 'green_blob'], [0.7, -1, 'broccoli'], [0.88, 1, 'boss_red_hair'], [0.885, -1, 'boss_purple_cape']] },
+  ];
+  // what each baddie throws. rolls = it wanders across the road after it lands
+  const THROWS = { banana: { item: 'peel', say: 'SPLAT!' }, broccoli: { item: 'floret', say: 'BONK!' }, green_blob: { item: 'goo', say: 'STUCK!', sticky: true },
+    spikey: { item: 'spike', say: 'OUCH!', rolls: 0.011 }, boss_red_hair: { item: 'ha', say: 'HA HA!', rolls: 0.013 }, boss_purple_cape: { item: 'spark', say: 'ZAP!', rolls: 0.015 } };
+  const RAMP_N = 8, RAMP_H = 420, RAMP_W = 0.34, PAD_N = 4, PAD_W = 0.27, LAUNCH = 42;
+  const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
+  const mod = (a, n) => ((a % n) + n) % n, smooth = t => t * t * (3 - 2 * t);
+  const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const mix = (a, b, k) => { const p = hex(a), q = hex(b); return `rgb(${p.map((v, i) => Math.round(v + (q[i] - v) * k)).join()})`; };
+  const laps = () => G.littlies ? 2 : 3;
+  let K = null;
+
+  // ---- building a track
+  function build(def) {
+    if (def.n) return def;
+    const curve = [], y = [0]; let h = 0;
+    for (const [n, c, dy] of def.map) { for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; curve.push(c * smooth(Math.min(1, t * 4, (1 - t) * 4))); y.push(h + dy * smooth((i + 1) / n)); } h += dy; }
+    const n = curve.length, at = f => Math.round(f * n);
+    y.length = n; Object.assign(def, { n, len: n * SEG, curve, y, things: Array.from({ length: n }, () => []) });
+    def.rampList = def.ramps.map(([f, x]) => ({ s: at(f), x })); def.padList = def.pads.map(([f, x]) => ({ s: at(f), x }));
+    def.rampAt = {}; def.padAt = {};
+    for (const r of def.rampList) for (let i = 0; i < RAMP_N; i++) def.rampAt[r.s + i] = r;
+    for (const p of def.padList) for (let i = 0; i < PAD_N; i++) def.padAt[p.s + i] = p;
+    // stars: an arc to fly through over every ramp, and wiggly rows on the road in between
+    def.starList = [];
+    for (const r of def.rampList) for (let i = 0; i < 5; i++) { const t = 7 + i * 7; def.starList.push({ z: (r.s + RAMP_N) * SEG + t * VMAX, x: r.x, y: RAMP_H + LAUNCH * t - GR * t * t / 2 + 150 }); }
+    for (let s = 34, k = 0; s < n - 30; s += 62, k++) {
+      if (def.rampList.some(r => s + 20 > r.s - 4 && s < r.s + 50)) continue;
+      const x = (hash(k * 3 + n) - 0.5) * 1.1, w = (hash(k + n) - 0.5) * 0.7;
+      for (let i = 0; i < 5; i++) def.starList.push({ z: (s + i * 5) * SEG, x: clamp(x + w * i / 4, -0.8, 0.8), y: 160 });
+    }
+    // trees and so on along both sides, and arrow boards on the outside of the tight bends
+    for (let i = 3; i < n; i += 3) for (const side of [-1, 1]) { const r = hash(i * 2 + side + n); if (r < 0.45) continue;
+      def.things[i].push({ x: side * (1.75 + hash(i + side * 7) * 3.4), type: def.decor[Math.floor(hash(i * 5 + side) * def.decor.length)], v: i }); }
+    for (let i = 0; i < n; i += 9) if (Math.abs(curve[i]) > 2.4) def.things[i].push({ x: -Math.sign(curve[i]) * 1.42, type: 'arrow', v: Math.sign(curve[i]) });
+    // the little map: walk round the bends, then pull the two ends together
+    const all = curve.reduce((a, b) => a + b, 0), pts = []; let a = -Math.PI / 2, px = 0, py = 0;
+    for (const c of curve) { a += c / all * Math.PI * 2; px += Math.cos(a); py += Math.sin(a); pts.push([px, py]); }
+    pts.forEach((p, i) => { p[0] -= px * (i + 1) / n; p[1] -= py * (i + 1) / n; });
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, hh = Math.max(...ys) - y0, m = Math.max(w, hh);
+    def.mini = pts.map(p => [(p[0] - x0 - w / 2) / m, (p[1] - y0 - hh / 2) / m]);
+    // colours fade into the hills with distance
+    const fog = def.fog = def.night ? '#3d2f5c' : BIOMES[def.biome].hill2;
+    def.paint = Array.from({ length: VIEW + 1 }, (_, i) => { const k = Math.pow(i / VIEW, 1.6); return [0, 1].map(j => ({ road: mix(def.road[j], fog, k), kerb: mix(def.kerb[j], fog, k), grass: mix(def.grass[j], fog, k), line: mix(def.night ? '#ffd23f' : '#fff6c2', fog, k) })); });
+    return def;
+  }
+  const roadY = z => { const t = K.track, f = mod(z, t.len) / SEG, i = Math.floor(f); return t.y[i] + (t.y[(i + 1) % t.n] - t.y[i]) * (f - i); };
+
+  // ---- starting
+  function racer(id, z, x) { return { id, z, x, vx: 0, v: 0, y: 0, vy: 0, air: false, ramp: null, boost: 0, spin: 0, stuck: 0, inv: 0, lane: x, lean: 0, rate: 0 }; }
+  function begin(id) { // put everyone on the grid, the player at the back
+    const track = build(TRACKS.find(t => t.id === id)), hero = G.hero.id, R = rng((Math.random() * 1e9) | 0);
+    const others = HEROES.map(h => h.id).filter(h => h !== hero).map(h => [R(), h]).sort((a, b) => a[0] - b[0]).slice(0, RIVALS).map(a => a[1]);
+    G.L.biome = track.biome;
+    K = { track, phase: 'count', t: 0, clock: 0, sky: 0, focal: FOCAL, camX: 0, parts: [], items: [], msg: null, whack: 0, whackDir: 1, done: 0, place: RIVALS + 1, lap: 1, zoom: 0,
+      me: racer(hero, -SEG * 21, 0.35), stars: track.starList.map(s => ({ ...s, got: false })),
+      foes: track.foes.filter(f => BOSSES[f[2]] || settings.enabled[f[2]] !== false).map(([f, side, kind]) => ({ z: Math.round(f * track.n) * SEG, x: side * 1.45, kind, wait: 0, wind: 0, cheer: 0 })) };
+    K.rivals = others.map((id, i) => Object.assign(racer(id, -SEG * (3 + (RIVALS - 1 - i) * 3.4), i % 2 ? 0.35 : -0.35), { rate: (G.littlies ? 0.8 : 0.87) + i * 0.022 }));
+    K.all = [K.me, ...K.rivals];
+  }
+  function start() { // arriving from the driving map
+    begin(TRACKS[0].id); K.phase = 'pick';
+    showPick();
+  }
+  function race(id) { $('#kart-pick').classList.add('hidden'); begin(id); for (const k in keys) keys[k] = false; syncInput(); input.jumpBuf = 0; acc = 0; Music.start('kart'); if (document.activeElement) document.activeElement.blur(); }
+  function leave() { $('#kart-pick').classList.add('hidden'); startDrive(Object.assign({}, G.run, { stars: totalStars(), lives: G.lives, from: 'kart' })); }
+  const bests = () => JSON.parse(localStorage.getItem('tcf-kart-best') || '{}'); // { track: { t: frames, place } }
+  function showPick() {
+    K.phase = 'pick'; Music.start('drive'); $('#panel').classList.add('hidden');
+    const box = $('#kart-tracks'), best = bests(); box.innerHTML = '';
+    for (const t of TRACKS) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'kart-track'; b.dataset.track = t.id; b.setAttribute('aria-label', t.name);
+      const c = document.createElement('canvas'); c.width = 300; c.height = 190; b.appendChild(c);
+      const n = document.createElement('b'); n.textContent = t.name; b.appendChild(n);
+      const s = document.createElement('span'), r = !G.littlies && best[t.id]; s.textContent = r ? `${['🥇', '🥈', '🥉'][r.place - 1] || '🏁'} ${secs(r.t)}` : '🌶️'.repeat(t.level); b.appendChild(s);
+      b.addEventListener('click', () => race(t.id)); box.appendChild(b);
+      begin(t.id); K.me.z = 14 * SEG; K.rivals.forEach((q, i) => { q.z = (20 + i * 6) * SEG; }); K.preview = true; render(); // a real picture of the track
+      const w = VH * 300 / 190, sw = Math.min(w, VW), sh = sw * 190 / 300; c.getContext('2d').drawImage(canvas, (VW - sw) / 2, VH - sh, sw, sh, 0, 0, 300, 190);
+    }
+    K.phase = 'pick';
+    $('#kart-pick').classList.remove('hidden'); box.firstChild.focus();
+  }
+  function pickKey(code) { // arrow keys move between the tracks
+    const list = [...document.querySelectorAll('#kart-pick button')], i = list.indexOf(document.activeElement), d = { ArrowRight: 1, ArrowDown: 1, KeyD: 1, ArrowLeft: -1, ArrowUp: -1, KeyA: -1 }[code];
+    if (d) list[mod(i + d, list.length)].focus();
+    return !!d;
+  }
+  const secs = t => { const s = t / 60; return Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0'); };
+
+  // ---- racing
+  const say = (text, color = '#ffd23f') => { if (!G.littlies) K.msg = { text, color, t: 55 }; };
+  const spray = (n, colors, x = 0, y = 0, spd = 3) => { for (let i = 0; i < n; i++) { const a = Math.random() * 7, s = Math.random() * spd; K.parts.push({ x: K.sx + x, y: K.sy + y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.5, life: 26, color: colors[i % colors.length] }); } };
+  function update() {
+    if (!K || K.phase === 'pick') return;
+    K.t++;
+    if (G.starPulse > 0) G.starPulse--;
+    if (K.msg && --K.msg.t <= 0) K.msg = null;
+    for (const q of K.parts) { q.x += q.vx; q.y += q.vy; q.vy += 0.12; q.life--; } K.parts = K.parts.filter(q => q.life > 0);
+    if (K.phase === 'count') {
+      if ([50, 90, 130].includes(K.t)) Sound.note(440, 0.2, 'square', 0.15);
+      if (K.t >= GO) { K.phase = 'race'; K.t = 0; Sound.note(880, 0.5, 'square', 0.15); }
+      moveCam(); return;
+    }
+    G.time++; if (K.phase === 'race') K.clock++;
+    const me = K.me, was = me.z;
+    drivePlayer(me); K.rivals.forEach(driveRival); bumps();
+    for (const r of K.all) { move(r); hits(r); }
+    moveFoes(); moveItems(); takeStars();
+    K.sky += K.track.curve[Math.floor(mod(me.z, K.track.len) / SEG)] * me.v * 0.0042;
+    if (K.phase === 'race') {
+      K.place = 1 + K.rivals.filter(r => r.z > me.z).length;
+      const lap = Math.floor(me.z / K.track.len) + 1;
+      if (lap > K.lap) { K.lap = lap; if (lap > laps()) finish(); else { Sound.check(); say(lap === laps() ? 'LAST LAP!' : 'LAP ' + lap + '!', '#8be06a'); } }
+    } else if (++K.done > (G.littlies ? 170 : 190)) { if (G.littlies) leave(); else showResult(); return; }
+    if (K.whack && ++K.whack > WHACK_LEN) K.whack = 0;
+    if (me.v > 20 && K.t % 7 === 0) Sound.note(52 + me.v * 0.45, 0.13, 'sawtooth', me.boost ? 0.04 : 0.022);
+    if (!me.air && me.v > 60 && was !== me.z && K.t % 4 === 0) { const off = Math.abs(me.x) > 1; if (off || me.boost) for (const s of [-1, 1]) K.parts.push({ x: K.sx + s * 24, y: K.sy - 2, vx: s * Math.random(), vy: -1 - Math.random(), life: 14, color: off ? K.track.grass[1] : '#ff9a3c' }); }
+    moveCam();
+  }
+  function moveCam() { K.camX += (K.me.x * 0.86 - K.camX) * 0.25; K.focal += ((K.me.boost ? FOCAL * 0.86 : FOCAL) - K.focal) * 0.08; }
+  function drivePlayer(p) {
+    const auto = K.phase === 'done', ax = auto ? clamp(-p.x * 3, -1, 1) : (input.right ? 1 : 0) - (input.left ? 1 : 0), k = p.v / VMAX;
+    p.vx += ((p.spin ? 0 : ax * 0.036) - p.vx) * 0.2; p.lean += (ax - p.lean) * 0.2;
+    const bend = K.track.curve[Math.floor(mod(p.z, K.track.len) / SEG)];
+    p.x += p.vx * Math.min(1.15, k) - (G.littlies || auto || p.air ? 0 : bend * k * k * 0.0026); // bends push the kart outwards
+    const edge = G.littlies ? 0.82 : 1.3; if (Math.abs(p.x) > edge) { p.x = Math.sign(p.x) * edge; p.vx = 0; }
+    const off = Math.abs(p.x) > 1.04 && !p.air;
+    speed(p, p.boost && !off ? BOOST : off ? VMAX * 0.5 : VMAX, 0.022);
+    if (input.jumpBuf > 0) { input.jumpBuf--; if (!p.air && !p.ramp && !p.spin && !auto) { p.air = true; p.vy = HOP; input.jumpBuf = 0; Sound.jump(); } }
+  }
+  function speed(r, want, pick) {
+    if (r.stuck) { r.stuck--; want = VMAX * 0.35; } if (r.spin) { r.spin--; want = VMAX * 0.3; }
+    if (r.boost) r.boost--; if (r.inv) r.inv--;
+    r.v += (want - r.v) * (want > r.v ? (r.boost ? 0.12 : pick) : 0.055);
+  }
+  function driveRival(r, i) { // steady drivers: they ease off when far in front and hurry when far behind, so the race stays close
+    const gap = r.z - K.me.z, t = K.track, race = K.phase === 'race'; let k = r.rate;
+    if (race) k *= gap > 14000 ? 0.8 : gap > 5000 ? 0.92 : gap < -9000 ? 1.08 : 1;
+    if ((K.t + i * 37) % 130 === 0) r.lane = (Math.random() - 0.5) * 1.4;
+    const ahead = K.items.find(q => q.down && Math.abs(q.x - r.x) < 0.3 && mod(q.z - r.z, t.len) < 2600); // sometimes they spot what is on the road
+    if (ahead && i % 2) r.lane = clamp(ahead.x + (r.x > ahead.x ? 0.5 : -0.5), -0.85, 0.85);
+    const dx = clamp(r.lane - r.x, -0.014, 0.014); if (!r.spin) r.x += dx; r.lean += (dx * 60 - r.lean) * 0.1;
+    speed(r, (r.boost ? BOOST * 0.92 : VMAX * k), 0.024);
+  }
+  function move(r) { // forwards, over ramps and boost pads, up and down
+    const t = K.track, s0 = Math.floor(mod(r.z, t.len) / SEG); r.z += r.v;
+    const pos = mod(r.z, t.len), s = Math.floor(pos / SEG), ramp = t.rampAt[s];
+    if (r.ramp && ramp !== r.ramp) { r.air = true; r.big = true; r.vy = LAUNCH * clamp(r.v / VMAX, 0.75, 1.2); r.y = RAMP_H; r.ramp = null; if (r === K.me) { Sound.boost(); say('WHEEE!'); } }
+    else if (!r.air && ramp && Math.abs(r.x - ramp.x) < RAMP_W + 0.06 && (r.ramp || s - ramp.s < 3)) r.ramp = ramp;
+    if (r.ramp) { const k = (pos / SEG - r.ramp.s) / RAMP_N; r.y = RAMP_H * k * k; r.x = clamp(r.x, r.ramp.x - RAMP_W, r.ramp.x + RAMP_W); }
+    if (r.air) { r.vy -= GR; r.y += r.vy; if (r.y <= 0) { r.y = 0; r.air = false; r.vy = 0; if (r.big) { r.big = false; r.boost = Math.max(r.boost, 24); if (r === K.me) { Sound.bump(); spray(12, ['#fff', K.track.grass[0]]); } } } }
+    if (!r.air) for (let q = s0; ; q = (q + 1) % t.n) { const p = t.padAt[q]; if (p && Math.abs(r.x - p.x) < PAD_W + 0.1) { if (r === K.me && r.boost < 40) Sound.boost(); r.boost = r === K.me ? 70 : 34; } if (q === s) break; }
+  }
+  const apart = (a, b) => { const l = K.track.len, d = mod(a - b, l); return d > l / 2 ? d - l : d; }; // how far a is in front of b, whichever lap
+  function bumps() {
+    for (let i = 0; i < K.all.length; i++) for (let j = i + 1; j < K.all.length; j++) { const a = K.all[i], b = K.all[j], dz = apart(a.z, b.z), dx = a.x - b.x;
+      if (Math.abs(dz) > 330 || Math.abs(dx) > 0.34 || Math.abs(a.y - b.y) > 250) continue;
+      const side = dx > 0 || (!dx && i % 2) ? 1 : -1, me = a === K.me; a.x += side * 0.012; b.x -= side * 0.012;
+      if (me) { a.vx += side * 0.007; if (!K.honk) { Sound.honk(); K.honk = 50; } } else a.lane = clamp(a.x + side * 0.4, -0.85, 0.85); b.lane = clamp(b.x - side * 0.4, -0.85, 0.85);
+      const back = dz < 0 ? a : b, front = back === a ? b : a; if (back.v > front.v && !back.boost) back.v = Math.max(front.v * 0.96, back.v - 5); }
+    if (K.honk) K.honk--;
+  }
+  function moveFoes() {
+    for (const f of K.foes) {
+      if (f.wait) f.wait--; if (f.cheer) f.cheer--;
+      const d = apart(f.z, K.me.z);
+      if (!f.wait && !f.wind && K.phase === 'race' && d > 9000 && d < 15000) f.wind = 1;
+      if (f.wind && ++f.wind > 20) { f.wind = 0; f.wait = 500; f.cheer = 80; Sound.attack();
+        K.items.push({ kind: f.kind, ...THROWS[f.kind], fx: f.x, z: mod(f.z + (Math.random() * 6 - 3) * SEG, K.track.len), tx: clamp(K.me.x + (Math.random() - 0.5) * 0.6, -0.8, 0.8), x: f.x, y: 250, t: 0, down: false, dir: f.x > 0 ? -1 : 1, life: 700 }); }
+    }
+  }
+  const FLY = 40;
+  function moveItems() {
+    for (const q of K.items) { q.t++;
+      if (q.whacked) { q.x += q.whacked * 0.07; q.y += 60; q.z += 380; q.life = Math.min(q.life, 30); }
+      else if (!q.down) { const k = q.t / FLY; q.x = q.fx + (q.tx - q.fx) * k; q.y = 250 * (1 - k) + Math.sin(k * Math.PI) * 900; if (k >= 1) { q.down = true; q.y = 0; if (Math.abs(apart(q.z, K.me.z)) < 9000) Sound.bump(); } }
+      else if (q.rolls) { q.x += q.dir * q.rolls; if (Math.abs(q.x) > 0.86) q.dir = -Math.sign(q.x); q.y = Math.abs(Math.sin(q.t * 0.16)) * 45; }
+      q.life--; }
+    K.items = K.items.filter(q => q.life > 0);
+  }
+  function hits(r) {
+    for (const q of K.items) { if (q.whacked || (!q.down && q.t < FLY * 0.85)) continue;
+      const d = apart(q.z, r.z), dx = Math.abs(q.x - r.x);
+      if (r === K.me && G.littlies) { // the hockey stick bats everything away
+        if (d > -200 && d < 900 && dx < 0.55) { q.whacked = q.x >= r.x ? 1 : -1; K.whack = 1; K.whackDir = q.whacked; Sound.whack(); spray(10, ['#ffd23f', '#ff5fa8', '#fff'], q.whacked * 26, -20); }
+        continue; }
+      if (Math.abs(d) > 190 || dx > 0.27 || r.y > CLEAR + q.y || r.inv) continue;
+      q.life = 0; r.inv = 130; if (q.sticky) r.stuck = STUCK; else r.spin = SPIN; r.boost = 0;
+      if (r === K.me) { Sound.hurt(); say(q.say, '#ff8fc0'); spray(16, q.sticky ? ['#5cc43f', '#8be06a'] : ['#ffd23f', '#fff', '#ff6fa8'], 0, -20, 4); }
+    }
+  }
+  function takeStars() {
+    const p = K.me, wide = G.littlies ? 0.42 : 0.26;
+    for (const s of K.stars) if (!s.got && Math.abs(apart(s.z, p.z)) < 170 && Math.abs(s.x - p.x) < wide && Math.abs(s.y - p.y - 150) < (G.littlies ? 700 : 330)) { s.got = true; const lives = G.lives; addStar(0, 0); G.texts = []; if (G.lives > lives) say('1 UP!', '#8be06a'); spray(5, ['#ffd23f', '#fff6c2'], 0, -30, 2.5); }
+  }
+  function finish() {
+    K.phase = 'done'; K.done = 0; K.me.spin = K.me.stuck = 0; Music.stop(); Sound.win(); say(['YOU WIN!', 'SECOND!', 'THIRD!'][K.place - 1] || 'FINISHED!'); if (K.msg) K.msg.t = 400;
+    if (G.littlies) return; // no clock for littlies
+    const all = bests(), b = all[K.track.id]; K.record = !b || K.clock < b.t;
+    all[K.track.id] = { t: b ? Math.min(b.t, K.clock) : K.clock, place: b ? Math.min(b.place, K.place) : K.place }; localStorage.setItem('tcf-kart-best', JSON.stringify(all));
+  }
+  function showResult() {
+    const got = K.stars.filter(s => s.got).length, id = K.track.id; state = 'over';
+    const go = fn => () => { state = 'kart'; $('#panel').classList.add('hidden'); fn(); };
+    showPanel(['You won!', '2nd place!', '3rd place!'][K.place - 1] || ORD[K.place - 1] + ' place!', `<div class="rating">${[3, 2, 1].map(n => `<span class="${K.place <= n || n === 3 ? 'on' : ''}">★</span>`).join('')}</div><div class="tiles">
+      <div class="tile c-green"><b>🏁 ${ORD[K.place - 1]}</b><span>out of ${RIVALS + 1}</span></div><div class="tile c-blue"><b>⏱️ ${secs(K.clock)}</b><span>${K.record ? 'New best time!' : 'Best: ' + secs(bests()[id].t)}</span></div>
+      <div class="tile c-yellow"><b>⭐ ${got} / ${K.stars.length}</b><span>Stars grabbed</span></div><div class="tile c-pink"><b>🌟 ${totalStars()}</b><span>Total stars</span></div></div>`,
+      [['🔄 Race again', go(() => race(id))], ['🏎️ Pick a track', go(showPick), 'secondary'], ['🚗 Drive somewhere else', go(leave), 'secondary']], { kind: 'win', emoji: ['🏆', '🥈', '🥉'][K.place - 1] || '🏁' });
+  }
+
+  // ---- drawing. Pictures are made once, bigger than needed, and shrunk with distance
+  const cache = {};
+  const ART = 3; // cached art is drawn at 3x
+  function art(key, w, h, fn) { // the origin is the middle of the bottom edge
+    if (cache[key]) return cache[key];
+    const c = document.createElement('canvas'), was = ctx; c.width = w * ART; c.height = h * ART; ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = false; ctx.scale(ART, ART); ctx.translate(w / 2, h);
+    try { fn(); } finally { ctx = was; }
+    return cache[key] = c;
+  }
+  const stamp = (c, x, y, s) => { const k = s / ART; ctx.drawImage(c, x - c.width * k / 2, y - c.height * k, c.width * k, c.height * k); };
+  const box = (c, x, y, w, h, r = 0) => { ctx.fillStyle = c; ctx.beginPath(); if (r && ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); ctx.fill(); };
+  const disc = (c, x, y, rx, ry = rx) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.fill(); };
+  const poly = (c, ...p) => { ctx.fillStyle = c; ctx.beginPath(); for (let i = 0; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]); ctx.closePath(); ctx.fill(); };
+  // the back of each hero: their own sprite with the face painted over. [face x, y, w, h], and for the kids the row of hair to copy
+  const FACES = { strawberry: [7, 12, 11, 7], watermelon: [7, 12, 11, 8], orange: [6, 11, 13, 8], pear: [6, 11, 13, 10], blueberry: [5, 13, 14, 9],
+    girl_red_hair: [6, 9, 12, 10, 4], girl_blonde: [6, 8, 12, 9, 3], girl_blue_dress: [6, 7, 12, 10, 3], boy_ginger: [6, 6, 12, 10, 3] };
+  function backOf(id) {
+    const key = 'back_' + id; if (cache[key]) return cache[key];
+    return cache[key] = mk(24, 32, g => { g.drawImage(IMG[id], 0, 0, 24, 32, 0, 0, 24, 32); hideFace(g, id); });
+  }
+  function hideFace(g, id) {
+    const [x, y, w, h, hair] = FACES[id], src = g.getImageData(0, 0, 24, 32), out = g.getImageData(0, 0, 24, 32), at = (a, b) => (b * 24 + a) * 4;
+    const rgb = i => src.data.slice(i, i + 3), sum = i => src.data[i] + src.data[i + 1] + src.data[i + 2], solid = i => src.data[i + 3] > 128;
+    const rosy = i => src.data[i] > src.data[i + (id === 'blueberry' ? 2 : 1)] + 20 && (id === 'blueberry' || id === 'pear');
+    const face = i => sum(i) < 160 || Math.min(...rgb(i)) > 200 || rosy(i);
+    for (let b = y; b < y + h; b++) for (let a = x; a < x + w; a++) { const to = at(a, b); if (!solid(to)) continue;
+      const outline = sum(to) < 160 && [[-1, 0], [1, 0], [0, 1], [0, -1]].some(([p, q]) => !solid(at(a + p, b + q))); if (outline) continue;
+      let from = -1;
+      if (hair) for (const dy of [0, 1, 2]) { const q = at(a, hair + (b + dy) % 3); if (solid(q) && sum(q) > 200 && sum(q) < 700) { from = q; break; } }
+      if (!hair && face(to)) for (const d of [-1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6]) { const q = at(a + d, b); if (solid(q) && !face(q)) { from = q; break; } } // the plain skin beside it
+      if (from >= 0) out.data.set(rgb(from), to); }
+    g.putImageData(out, 0, 0);
+  }
+  function drawKartArt(id, front) { // about 60 wide and 62 tall
+    const c = CLR[id], seat = id === 'blueberry' ? -4 : FRUIT_IDS.includes(id) ? 0 : 6, sit = -7 + seat;
+    const wheel = (x, w, h) => { box(DARK, x - w / 2, -h, w, h, 4); box('#5d5873', x - w / 2 + 2, -h + 3, w - 4, 2); box('#5d5873', x - w / 2 + 2, -h + 8, w - 4, 2); box('#5d5873', x - w / 2 + 2, -h + 13, w - 4, 2); };
+    if (!front) { wheel(-16, 8, 12); wheel(16, 8, 12); }
+    ctx.drawImage(front ? IMG[id] : backOf(id), 0, 0, 24, 26, -20, sit - 53, 40, 43); // the legs are down inside the kart
+    box(DARK, -20, -24, 40, 20, 6); box(c, -18.5, -22.5, 37, 17, 5); box('rgba(255,255,255,.45)', -16, -21, 32, 3, 1.5); box('rgba(43,37,64,.22)', -18.5, -10, 37, 4.5, 2);
+    if (front) { for (const s of [-1, 1]) { disc(DARK, s * 12, -13, 4.5); disc('#fff6c2', s * 12, -13, 3.2); } }
+    else { for (const s of [-1, 1]) { box('#e8483b', s * 14 - 3, -17, 6, 4, 1.5); disc(DARK, s * 6, -5, 3.6); disc('#9d97b8', s * 6, -5, 2.6); disc('#2b2540', s * 6, -5, 1.5); } }
+    ctx.save(); ctx.translate(0, -14); TILES.starPath(ctx, 0, 0, 5.5, 2.5); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore();
+    wheel(-24, 12, 18); wheel(24, 12, 18);
+  }
+  const kartArt = (id, front) => art('kart_' + id + front, 64, 66, () => drawKartArt(id, front));
+  function drawThing(o, x, y, s) {
+    if (o.type === 'arrow') { stamp(art('arrow' + o.v, 40, 40, () => { box('#7a4a22', -12, -14, 4, 14); box('#7a4a22', 8, -14, 4, 14); box(DARK, -19, -37, 38, 26, 4); box('#ffd23f', -17, -35, 34, 22, 3);
+      for (const q of [-7, 5]) { const d = o.v, a = q * d; poly('#e8483b', a - 5 * d, -32, a, -32, a + 6 * d, -24, a, -16, a - 5 * d, -16, a + 1 * d, -24); } }), x, y, s * 1.3); return; }
+    const key = o.type + (o.v % 4) + G.L.biome, big = { tree: 3.4, tree2: 3.4, palm: 3.4, cactus: 3.2, lolly: 3.6, cane: 3.2, gumdrop: 3.4 }[o.type] || 2.4;
+    if (o.type === 'torch') stamp(art('torch', 24, 60, () => { disc('rgba(255,170,60,.3)', 0, -44, 12); box('#5c3417', -2, -38, 4, 38); disc('#ff9a3c', 0, -45, 5, 9); disc('#ffe066', 0, -43, 2.6, 5); }), x, y, s * 1.5);
+    else if (o.type === 'pumpkin') stamp(art('pumpkin', 40, 34, () => { for (const [q, c] of [[-8, '#e8761f'], [8, '#e8761f'], [0, '#ff9a3c']]) disc(c, q, -12, 9, 12); box('#3d9a2b', -2, -30, 4, 7); poly('#ffe066', -9, -13, -5, -19, -1, -13); poly('#ffe066', 1, -13, 5, -19, 9, -13); poly('#ffe066', -9, -9, 9, -9, 4, -4, -4, -4); }), x, y, s * 1.3);
+    else if (o.type === 'tower') stamp(art('tower', 60, 130, () => { box('#4a3f6b', -20, -90, 40, 90); for (let i = 0; i < 9; i++) box('#352c52', -20, -84 + i * 10, 40, 1); box('#5d5285', -20, -90, 3, 90); poly('#8a3a5c', -26, -90, 0, -126, 26, -90); box('#ffc85a', -5, -70, 10, 15, 5); box('#ffc85a', -5, -40, 10, 15, 5); }), x, y, s * 1.7);
+    else if (o.type === 'deadtree') stamp(art('deadtree', 60, 80, () => { ctx.strokeStyle = '#231b38'; ctx.lineCap = 'round'; for (const [w, ...p] of [[6, 0, 0, 0, -40], [4, 0, -28, -18, -52], [4, 0, -38, 16, -66], [2.5, -10, -42, -24, -44], [2.5, 8, -52, 22, -50], [2.5, 0, -38, -6, -72]]) { ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[2], p[3]); ctx.stroke(); } }), x, y, s * 1.7);
+    else stamp(art(key, 48, 52, () => drawDecor({ type: o.type, x: -8, y: 0, v: o.v })), x, y, s * big);
+  }
+  function drawItem(q, x, y, s) {
+    const spin = K.t * 0.25 + q.z;
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    if (q.item === 'goo' && q.down) { disc('#2f8a3a', 0, 0, 27, 7); disc('#5cc43f', 0, -1, 25, 6); disc('#b8f0a0', -9, -2, 5, 1.6); disc('#8be06a', 10, -4 - Math.abs(Math.sin(K.t * 0.1)) * 4, 4); ctx.restore(); return; }
+    ctx.translate(0, -12); if (q.item !== 'ha' && (!q.down || q.rolls)) ctx.rotate(spin % 6.283);
+    if (q.item === 'peel') { for (const [w, c] of [[8, DARK], [5.5, '#ffd23f']]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineCap = 'round'; for (const [a, b] of [[-17, 9], [17, 9], [3, 12]]) { ctx.beginPath(); ctx.moveTo(0, -8); ctx.quadraticCurveTo(a * 0.8, -6, a, b); ctx.stroke(); } } box('#7a4a22', -2, -15, 4, 6); disc('#fff6c2', -4, -4, 2); }
+    else if (q.item === 'floret') { box(DARK, -5, -2, 10, 15, 3); box('#a8dc6a', -3.5, -1, 7, 12.5, 2); disc(DARK, 0, -6, 15, 11); disc('#3d9a2b', -7, -5, 7); disc('#3d9a2b', 7, -5, 7); disc('#4fae3a', 0, -9, 8); disc('#8be06a', -3, -11, 2); disc('#8be06a', 6, -7, 1.6); }
+    else if (q.item === 'spike') { for (let i = 0; i < 10; i++) { ctx.rotate(Math.PI / 5); poly(['#e8483b', '#4fa8f0', '#5cc43f'][i % 3], -3, -9, 0, -19, 3, -9); } disc(DARK, 0, 0, 11.5); disc('#ffe066', 0, 0, 10); disc(DARK, -3.5, -2, 1.5); disc(DARK, 3.5, -2, 1.5); disc('#e8483b', 0, 4, 4, 2); }
+    else if (q.item === 'goo') { disc('#2f8a3a', 0, 0, 12, 10); disc('#5cc43f', 0, -1, 10, 8); disc('#b8f0a0', -3, -4, 3, 2); }
+    else if (q.item === 'spark') { TILES.starPath(ctx, 0, 0, 19, 7); ctx.fillStyle = '#b48cff'; ctx.fill(); TILES.starPath(ctx, 0, 0, 12, 5); ctx.fillStyle = '#fff6c2'; ctx.fill(); }
+    else { box(DARK, -21, -14, 42, 25, 6); box('#fff', -19, -12, 38, 21, 5); ctx.font = 'bold 17px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e8483b'; ctx.fillText('HA!', 0, -1); }
+    ctx.restore();
+  }
+  function drawFoe(f, x, y, s) {
+    const boss = !!BOSSES[f.kind], fw = boss ? 32 : 24, fh = (BOSSES[f.kind] || MINIONS[f.kind]).fh || (boss ? 48 : 32), k = s * (boss ? 2.7 : 2.9);
+    const frame = f.wind || f.cheer > 50 ? (boss ? 6 : 2) : (K.t >> 3) % 2, up = (f.wind ? f.wind * 0.5 : f.cheer ? Math.abs(Math.sin(f.cheer * 0.25)) * 9 : 0) * s;
+    disc('rgba(43,37,64,.28)', x, y, 24 * s, 5 * s);
+    ctx.save(); ctx.translate(x, y - up); if (f.x > 0 && !boss) ctx.scale(-1, 1); ctx.imageSmoothingEnabled = false; ctx.drawImage(IMG[f.kind], frame * fw, 0, fw, fh, -fw * k / 2, -fh * k, fw * k, fh * k); ctx.imageSmoothingEnabled = true; ctx.restore();
+    if (f.wind) { ctx.save(); ctx.translate(x, y - (fh + 14) * k * 0.95); ctx.scale(s * 1.6, s * 1.6); poly(DARK, -5, -22, 5, -22, 3, -6, -3, -6); poly('#ff5a4a', -3.5, -20.5, 3.5, -20.5, 2, -7.5, -2, -7.5); disc(DARK, 0, 0, 4); disc('#ff5a4a', 0, 0, 2.8); ctx.restore(); } // ! about to throw
+  }
+  function drawKart(r, x, y, s, ground) {
+    const me = r === K.me, turn = r.spin ? Math.cos((SPIN - r.spin) / SPIN * Math.PI * 4) : K.phase === 'done' && me ? Math.cos(Math.min(1, K.done / 40) * Math.PI) : 1;
+    const bob = r.v > 10 && !r.air ? Math.sin(K.t * 0.9 + r.rate * 90) * 0.5 : 0, hop = K.phase === 'done' && me && K.done > 45 ? Math.abs(Math.sin(K.done * 0.15)) * 8 : 0;
+    disc('rgba(43,37,64,.32)', x, ground, 31 * s * (1 - clamp(r.y / 2400, 0, 0.5)), 5.5 * s);
+    ctx.save(); ctx.translate(x, y + (bob - hop) * s); if (r.air) ctx.rotate(r.lean * 0.12); else ctx.rotate(r.lean * 0.05); ctx.scale(s, s);
+    if (r.boost && turn > 0) for (const q of [-6, 6]) { const l = 9 + Math.random() * 9; disc('#ff7a2c', q, 1 + l * 0.35, 5, l * 0.7); disc('#ffe066', q, 0, 3, l * 0.4); }
+    ctx.transform(1, 0, -r.lean * 0.1, 1, 0, 0); ctx.scale(Math.max(0.3, Math.abs(turn)), 1);
+    stamp(kartArt(r.id, turn < 0), 0, 0, 1);
+    if (r.stuck) { disc('#5cc43f', -20, -6, 12, 6); disc('#5cc43f', 18, -4, 14, 6); disc('#8be06a', 4, -20, 7, 5); }
+    ctx.restore();
+    if (me && G.littlies && K.phase !== 'done') { ctx.save(); ctx.translate(x, y); ctx.scale(s * 1.7, s * 1.7); drawHockeyStick({ x: -7, w: 14, y: -38, h: 28, facing: K.whackDir, whackDir: K.whackDir, whackT: K.whack }); ctx.restore(); }
+  }
+  function backdrop() {
+    const t = K.track, k = 0.6, was = VW, cam = K.sky * 60;
+    ctx.save(); ctx.translate(0, Math.round(HOR - 200 * k)); ctx.scale(k, k); VW = Math.ceil(was / k);
+    try { drawSky(cam + 5000, !!t.night, BIOMES[t.biome]); if (t.night) { const w = VW; VW = 500; ctx.save(); ctx.translate(0, -2); drawCastle(0, mod(w / 2 - cam * 0.25 + 900, 1900) - 400); ctx.restore(); VW = w; } } finally { VW = was; ctx.restore(); }
+    ctx.fillStyle = t.fog; ctx.fillRect(0, HOR + 2, VW, VH);
+  }
+  function render() {
+    const t = K.track, me = K.me, F = K.focal, camZ = me.z - PZ, base = Math.floor(camZ / SEG), part = camZ / SEG - base, mid = VW / 2;
+    const camY = roadY(me.z) + CAM_H + me.y * 0.45, seg = i => mod(base + i, t.n);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.globalAlpha = 1;
+    backdrop();
+    // where the middle of the road is at the start of each strip, bending away from the camera
+    const mx = K.mx || (K.mx = new Float64Array(VIEW + 2)); let dx = -t.curve[seg(0)] * part, x = 0;
+    for (let i = 0; i <= VIEW + 1; i++) { mx[i] = x; x += dx; dx += t.curve[seg(i)]; }
+    const across = z => { const f = clamp(z / SEG + part, 0, VIEW), i = Math.floor(f); return mx[i] + (mx[i + 1] - mx[i]) * (f - i); }, bend = across(PZ);
+    const camX = K.camX * RW + bend, px = (w, z) => mid + F * (w - camX) / z, py = (h, z) => HOR + F * (camY - h) / z;
+    const spot = (z, xn, h) => { const y = roadY(camZ + z); return { x: px(across(z) + xn * RW, z), y: py(y + h, z), g: py(y, z), s: F / z * UNIT }; };
+    // sort everything that stands on the road by strip
+    const on = Array.from({ length: VIEW + 2 }, () => null), put = (z, fn) => { const r = mod(z - camZ, t.len); if (r < 700 || r > VIEW * SEG) return; const i = Math.min(VIEW, Math.floor(r / SEG + part)); (on[i] || (on[i] = [])).push({ r, fn }); };
+    for (const f of K.foes) put(f.z, r => { const q = spot(r, f.x, 0); drawFoe(f, q.x, q.y, q.s); });
+    for (const s of K.stars) if (!s.got) put(s.z, r => { if (r > 24000) return; const q = spot(r, s.x, s.y); drawStar(q.x, q.y, Math.max(1.5, 13 * q.s), K.t * 0.07 + s.z, 1, r < 9000); });
+    for (const q of K.items) put(q.z, r => { const p = spot(r, q.x, q.y); if (!q.down && !q.whacked) { const g = spot(r, q.tx, 0); disc('rgba(232,72,59,.45)', g.x, g.y, 26 * g.s * (0.5 + q.t / FLY / 2), 7 * g.s * (0.5 + q.t / FLY / 2)); } else if (q.y < 200) disc('rgba(43,37,64,.3)', p.x, p.g, 17 * p.s, 4 * p.s); drawItem(q, p.x, p.y, p.s); });
+    for (const r of K.all) if (Math.abs(r.z - me.z) < t.len * 0.9 || K.preview) put(r.z, d => { const q = spot(d, r.x, r.y); if (r === me) { K.sx = q.x; K.sy = q.y; } drawKart(r, q.x, q.y, q.s, q.g); });
+    put(0, r => drawArch(spot(r, 0, 0)));
+    const quad = (c, x1, w1, y1, x2, w2, y2) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x1 - w1, y1); ctx.lineTo(x2 - w2, y2); ctx.lineTo(x2 + w2, y2); ctx.lineTo(x1 + w1, y1); ctx.fill(); };
+    for (let i = VIEW; i >= 0; i--) {
+      const z1 = (i - part) * SEG, z2 = z1 + SEG;
+      if (z1 > 420) {
+        const s = seg(i), y1 = Math.ceil(py(t.y[s], z1)), y2 = Math.floor(py(t.y[(s + 1) % t.n], z2)), x1 = px(mx[i], z1), x2 = px(mx[i + 1], z2), w1 = F * RW / z1, w2 = F * RW / z2;
+        if (y1 > y2 && y2 < VH) { // facing us
+          const c = t.paint[i][(s >> 2) & 1];
+          ctx.fillStyle = c.grass; ctx.fillRect(0, y2, VW, y1 - y2 + 1);
+          quad(c.kerb, x1, w1 * 1.13, y1 + 1, x2, w2 * 1.13, y2); quad(c.road, x1, w1, y1 + 1, x2, w2, y2);
+          if (s < 2) { for (let j = 0; j < 12; j++) { const f = (j - 5.5) / 6; quad((j + s) % 2 ? '#fff' : DARK, x1 + f * w1, w1 / 12, y1, x2 + f * w2, w2 / 12, y2); } }
+          else if ((s >> 2) & 1 && i < 110) for (const f of [-0.33, 0.33]) quad(c.line, x1 + f * w1, w1 * 0.016, y1, x2 + f * w2, w2 * 0.016, y2);
+          const p = t.padAt[s]; if (p) { const hot = ((K.t >> 2) + s) % 2; quad('#e8483b', x1 + p.x * w1, w1 * PAD_W, y1 + 1, x2 + p.x * w2, w2 * PAD_W, y2);
+            for (const d of [-1, 1]) { ctx.fillStyle = hot ? '#fff6c2' : '#ffd23f'; const a = x1 + p.x * w1, b = x2 + p.x * w2; ctx.beginPath(); ctx.moveTo(a + d * w1 * 0.24, y1); ctx.lineTo(b, y2); ctx.lineTo(b, y2 + (y1 - y2) * 0.45); ctx.lineTo(a + d * w1 * 0.12, y1); ctx.fill(); } }
+        }
+      }
+      const j = i + 1; // things stand on the strip behind this one, so the road never covers their feet
+      if (j > VIEW || z2 < 700) continue;
+      const sj = seg(j), za = (j - part) * SEG, zb = za + SEG, ramp = t.rampAt[sj];
+      if (ramp) { const k1 = (sj - ramp.s) / RAMP_N, k2 = k1 + 1 / RAMP_N, h1 = RAMP_H * k1 * k1, h2 = RAMP_H * k2 * k2, ya = t.y[sj], yb = t.y[(sj + 1) % t.n], a = px(mx[j] + ramp.x * RW, za), b = px(mx[j + 1] + ramp.x * RW, zb), wa = F * RW * RAMP_W / za, wb = F * RW * RAMP_W / zb;
+        for (const d of [-1, 1]) poly('#7a4a22', a + d * wa, py(ya, za), a + d * wa, py(ya + h1, za), b + d * wb, py(yb + h2, zb), b + d * wb, py(yb, zb));
+        quad(sj % 2 ? '#ffd23f' : '#4fa8f0', a, wa, py(ya + h1, za) + 1, b, wb, py(yb + h2, zb)); quad('#fff', a, wa * 0.12, py(ya + h1, za) + 1, b, wb * 0.12, py(yb + h2, zb)); }
+      for (const o of t.things[sj]) if (za > 700) { const q = { x: px(mx[j] + o.x * RW, za), y: py(t.y[sj], za), s: F / za * UNIT }; if (q.x > -160 * q.s && q.x < VW + 160 * q.s) { ctx.globalAlpha = clamp((VIEW - j) / 25, 0, 1); drawThing(o, q.x, q.y, q.s); ctx.globalAlpha = 1; } }
+      if (on[j]) for (const o of on[j].sort((a, b) => b.r - a.r)) o.fn(o.r);
+    }
+    if (me.boost && !K.preview) { ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1.5; for (let i = 0; i < 14; i++) { const a = Math.random() * 6.283, r = 150 + Math.random() * 60; ctx.beginPath(); ctx.moveTo(mid + Math.cos(a) * r * 1.5, 130 + Math.sin(a) * r); ctx.lineTo(mid + Math.cos(a) * (r + 45) * 1.5, 130 + Math.sin(a) * (r + 45)); ctx.stroke(); } }
+    for (const q of K.parts) { ctx.globalAlpha = Math.min(1, q.life / 12); ctx.fillStyle = q.color; ctx.fillRect(q.x - 1.5, q.y - 1.5, 3.5, 3.5); } ctx.globalAlpha = 1;
+    if (!K.preview && K.phase !== 'pick') drawHud();
+  }
+  function drawArch(q) { // the start and finish banner
+    const w = 1.22 * RW / UNIT; ctx.save(); ctx.translate(q.x, q.y); ctx.scale(q.s, q.s);
+    for (const s of [-1, 1]) { box(DARK, s * w - 7, -172, 14, 172); box('#e8483b', s * w - 5, -170, 10, 170); for (let i = 0; i < 6; i++) box('#fff', s * w - 5, -160 + i * 28, 10, 12); }
+    box(DARK, -w - 9, -200, w * 2 + 18, 40); const n = 22, c = (w * 2 + 14) / n; for (let i = 0; i < n; i++) for (const r of [0, 1]) box((i + r) % 2 ? '#fff' : '#3a3352', -w - 7 + i * c, -198 + r * 18, c + 0.5, 18);
+    disc(DARK, 0, -180, 27); disc('#4fa8f0', 0, -180, 24); TILES.starPath(ctx, 0, -180, 18, 8); ctx.fillStyle = '#ffd23f'; ctx.fill();
+    ctx.restore();
+  }
+  function drawHud() {
+    const rx = VW - (isTouch ? 60 : 8), t = K.track; ctx.imageSmoothingEnabled = false;
+    drawStarCount();
+    if (!G.littlies) {
+      text('LAP ' + clamp(K.lap, 1, laps()) + '/' + laps(), rx, 7, { size: 12, align: 'right', color: '#8be06a' }); text(secs(K.clock), rx, 22, { size: 10, align: 'right' });
+      if (K.phase !== 'done') text(ORD[K.place - 1], 8, 34, { size: 24, color: ['#ffd23f', '#e8e4f4', '#ffb070'][K.place - 1] || '#fff', font: '"Comic Sans MS", cursive, sans-serif' });
+    }
+    // little map with everyone on it
+    const cx = VW - 40, cy = 84, R = 56, at = r => t.mini[Math.floor(mod(r.z, t.len) / SEG)]; ctx.lineJoin = 'round';
+    for (const [w, c] of [[6, 'rgba(43,37,64,.75)'], [3, '#fff']]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); t.mini.forEach((p, i) => { if (i % 8 === 0) ctx.lineTo(cx + p[0] * R, cy + p[1] * R); }); ctx.closePath(); ctx.stroke(); }
+    for (const r of [...K.rivals, K.me]) { const p = at(r), me = r === K.me; disc(DARK, cx + p[0] * R, cy + p[1] * R, me ? 5 : 3.4); disc(me ? '#e8483b' : CLR[r.id], cx + p[0] * R, cy + p[1] * R, me ? 3.8 : 2.4); }
+    if (K.phase === 'count' || (K.phase === 'race' && K.t < 45)) { // start lights: three red, then green
+      const go = K.phase === 'race', y = 44; box(DARK, mid() - 48, y - 17, 96, 34, 14);
+      [50, 90, 130].forEach((n, i) => { const lit = go || K.t >= n; disc(go ? '#5cf05c' : lit ? '#ff4a3c' : '#5d5873', mid() + (i - 1) * 30, y, 11); if (lit) disc('rgba(255,255,255,.55)', mid() + (i - 1) * 30 - 3, y - 4, 3); });
+      if (!go && !G.littlies) box('rgba(43,37,64,.72)', mid() - 118, 64, 236, 40, 12);
+      if (go && !G.littlies) text('GO!', mid(), 68, { size: 26, align: 'center', color: '#8be06a' });
+      if (!go && !G.littlies) { text(t.name, mid(), 68, { size: 15, align: 'center', color: '#ffd23f' }); text(isTouch ? '◀ ▶ steer    JUMP hops over things' : 'Arrows steer    Space hops over things', mid(), 88, { size: 9, align: 'center' }); }
+    }
+    if (K.msg) text(K.msg.text, mid(), K.phase === 'done' ? 56 : 66, { size: K.phase === 'done' ? 28 : 18, align: 'center', color: K.msg.color });
+    if (K.phase === 'done') for (let i = 0; i < 50; i++) { ctx.fillStyle = ['#ffd23f', '#ff6fa8', '#8be06a', '#7ec8ff', '#b48cff'][i % 5]; ctx.fillRect((hash(i) * VW + Math.sin(K.done * 0.05 + i) * 12), (hash(i + 60) * VH + K.done * (1 + hash(i + 9))) % VH, 4, 5); }
+    if (G.littlies && K.done > 140) { ctx.fillStyle = `rgba(43,37,64,${clamp((K.done - 140) / 28, 0, 1)})`; ctx.fillRect(0, 0, VW, VH); }
+  }
+  const mid = () => VW / 2;
+  function drawStand(x, y) { // on the driving map: a chequered flag and a parked kart
+    ctx.save(); ctx.translate(x, y); box('#7a4a22', -2, -62, 4, 62); for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) box((i + j) % 2 ? '#fff' : DARK, 2 + i * 7, -62 + j * 7 + Math.sin(i * 0.8) * 2, 7, 7); ctx.imageSmoothingEnabled = true; stamp(kartArt(G ? G.hero.id : settings.hero, true), -30, 4, 0.75); ctx.imageSmoothingEnabled = false; ctx.restore();
+  }
+  return { start, race, leave, kartArt, showPick, pickKey, update, render, drawStand, build, TRACKS, SEG, get data() { return K; }, get racing() { return !!K && (K.phase === 'count' || K.phase === 'race'); } };
+})();
+
 function frame(ts) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (ts - last) / 1000 || 0); last = ts;
@@ -2473,10 +2900,10 @@ function frame(ts) {
   }
   if (state === 'drive' || (state === 'paused' && pausedFrom === 'drive')) {
     if (state === 'drive') { acc += dt; let n = 0; while (acc >= 1 / 60 && n < 5 && state === 'drive') { Drive.update(); acc -= 1 / 60; n++; } } else acc = 0;
-    if (state !== 'play' && state !== 'farm') { Drive.render(); return; }
+    if (state === 'drive' || state === 'paused') { Drive.render(); return; }
   }
   if (!G) { drawIdle(ts); return; }
-  const running = () => ['play', 'dying', 'outro', 'ride', 'farm'].includes(state);
+  const running = () => ['play', 'dying', 'outro', 'ride', 'farm', 'kart'].includes(state);
   if (running()) {
     acc += dt; let n = 0;
     while (acc >= 1 / 60 && n < 5) { update(); acc -= 1 / 60; n++; if (!running()) break; }
@@ -2489,7 +2916,7 @@ function drawIdle(ts) { // attract backdrop behind the menu
   ctx.fillStyle = '#5cc43f'; ctx.fillRect(0, 13 * T, VW, VH);
 }
 // exposed for automated testing
-window.__tcf = { get G() { return G; }, get state() { return state; }, step: n => { for (let i = 0; i < n; i++) state === 'drive' ? Drive.update() : update(); }, Story, Drive, Farm, generateLevel };
+window.__tcf = { get G() { return G; }, get state() { return state; }, step: n => { for (let i = 0; i < n; i++) state === 'drive' ? Drive.update() : update(); }, Story, Drive, Farm, Kart, generateLevel };
 
 // ---------------------------------------------------------------- UI
 function getBest() { const b = JSON.parse(localStorage.getItem('tcf-best') || 'null') || {}; return { levels: b.levels || 0, stars: b.stars || 0 }; }
@@ -2509,7 +2936,7 @@ function fitMenu() {
 }
 function showMenu() {
   state = 'menu'; Music.stop(); G = null;
-  $('#menu').classList.remove('hidden'); $('#panel').classList.add('hidden'); $('#touch').classList.add('hidden'); document.body.classList.remove('farm');
+  $('#menu').classList.remove('hidden'); $('#panel').classList.add('hidden'); $('#touch').classList.add('hidden'); $('#kart-pick').classList.add('hidden'); document.body.classList.remove('farm');
   const best = getBest();
   $('#best').textContent = best.levels || best.stars ? `Best: ${best.levels} level${best.levels === 1 ? '' : 's'} completed, ${best.stars} stars` : '';
   $('#version').textContent = 'Game version ' + GAME_VERSION;
@@ -2532,6 +2959,7 @@ function startDrive(run) {
 function startGame(seed, run, world) {
   openGame(false);
   newGame(seed, run && Object.assign({}, run), world);
+  if (G.L.kart) { state = 'kart'; acc = 0; resize(); Kart.start(); return; }
   const farm = G.L.farm;
   if (farm) Farm.start();
   document.body.classList.toggle('farm', !!farm);
@@ -2551,6 +2979,13 @@ function pauseGame() {
     showPanel('Paused', '<div class="say">The animals are having a little rest.</div>', [['▶ Keep playing', resumeGame],
       ...(Farm.data.show ? [['🐮 Back to the farm', () => { Farm.endShow(); resumeGame(); }, 'secondary']] : []),
       [Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleMute, 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'pause', emoji: '🐷' });
+    return;
+  }
+  if (pausedFrom === 'kart') {
+    const id = Kart.data.track.id, go = fn => () => { resumeGame(); fn(); };
+    showPanel('Paused', '<div class="say">The karts are waiting for you.</div>', [['▶ Keep racing', resumeGame], ['🔄 Start again', go(() => Kart.race(id)), 'secondary'],
+      ['🏎️ Pick a track', go(Kart.showPick), 'secondary'], ['🚗 Leave the races', go(Kart.leave), 'secondary'],
+      [Sound.muted ? '🔇 Sound: off' : '🔊 Sound: on', toggleMute, 'secondary'], ['🏠 Back to menu', showMenu, 'secondary']], { kind: 'pause', emoji: '🏎️' });
     return;
   }
   showPanel('Paused', `<div class="chips"><span class="chip c-blue">🏁 Level ${G.run.level}</span><span class="chip c-yellow">⭐ ${totalStars()}</span>${G.littlies ? '' : `<span class="chip c-pink">❤️ ${G.lives} ${G.lives === 1 ? 'life' : 'lives'}</span>`}</div>`, [
@@ -2673,6 +3108,7 @@ function buildMenu() {
     refresh(); bad.appendChild(b);
   }
   $('#play').addEventListener('click', () => startDrive());
+  $('#kart-back').addEventListener('click', () => Kart.leave());
   const lit = $('#littlies'), showLit = () => { lit.textContent = '🏒 Littlies mode: ' + (settings.littlies ? 'ON' : 'off'); lit.classList.toggle('on', settings.littlies); lit.setAttribute('aria-pressed', settings.littlies); };
   lit.addEventListener('click', () => { settings.littlies = !settings.littlies; saveSettings(); showLit(); fitMenu(); });
   showLit();

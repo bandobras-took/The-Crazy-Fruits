@@ -649,6 +649,128 @@ for (const littlies of [false, true]) await test(`petting zoo: walking to the ri
   await page.close();
 });
 
+// ---------------------------------------------------------------- kart races
+async function driveToKarts(page) {
+  await page.waitForFunction(() => window.__tcf.state === 'drive');
+  await page.evaluate(() => { const D = __tcf.Drive, g = D.GATES.find(g => g.id === 'kart'); D.data.run.prevBiome = 'candy'; Object.assign(D.data.car, { x: g.x, y: g.y + 20, vx: 0, vy: 0 }); });
+  await page.waitForSelector('#kart-pick:not(.hidden)');
+}
+async function openKarts(littlies, viewport, extra) { // drives through the Kart Races gate to the track picker
+  const o = await openMenu(viewport, extra);
+  if (littlies) await o.page.click('#littlies');
+  await o.page.click('#play', { force: true });
+  await driveToKarts(o.page);
+  return o;
+}
+// Races until the finish. how: 'steer' = keep to the middle and line up with ramps, using the arrow keys; 'right' = only hold right; 'none' = touch nothing.
+const raceTo = (page, id, how) => page.evaluate(([id, how]) => { const T = __tcf, key = (code, on) => dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code }));
+  T.Kart.race(id); const K = T.Kart.data, len = K.track.len, seen = { air: 0, boost: 0, spin: 0, thrown: 0, whacked: 0, bad: 0, text: 0 }; let n = 0, stick = 0;
+  if (how === 'right') key('ArrowRight', true);
+  for (; n < 20000 && K.phase !== 'done'; n++) { const m = K.me, pos = ((m.z % len) + len) % len;
+    if (how === 'steer') { const r = K.track.rampList.find(r => r.s * 200 > pos && r.s * 200 - pos < 6000), d = (r ? r.x : 0) - m.x; key('ArrowRight', d > 0.06); key('ArrowLeft', d < -0.06); }
+    T.step(1); if (m.big) seen.air++; if (m.boost) seen.boost++; if (m.spin || m.stuck) seen.spin++; seen.thrown = Math.max(seen.thrown, K.items.length); if (K.whack === 1) seen.whacked++;
+    if (K.msg) seen.text++; for (const r of K.all) if (!Number.isFinite(r.x + r.y + r.z + r.v) || Math.abs(r.x) > 1.5) seen.bad++; }
+  key('ArrowRight', false); key('ArrowLeft', false);
+  return { ...seen, n, phase: K.phase, place: K.place, secs: K.clock / 60, stars: K.stars.filter(s => s.got).length, laps: Math.floor(K.me.z / len) }; }, [id, how]);
+
+await test('kart races: four tracks to pick, by mouse or keyboard, and a way back to the map', async () => {
+  const { page, errors } = await openKarts();
+  assert(await page.locator('.kart-track').count() === 4, 'there should be 4 tracks');
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter');
+  await page.waitForFunction(() => __tcf.Kart.data.phase === 'count');
+  assert(await page.evaluate(() => __tcf.Kart.data.track.id) === 'candy', 'the arrow keys and Enter picked the wrong track');
+  await page.keyboard.press('KeyP');
+  await clickPanelButton(page, 2);
+  await page.waitForSelector('#kart-pick:not(.hidden)');
+  await page.click('.kart-track[data-track=desert]');
+  assert(await page.evaluate(() => __tcf.Kart.data.track.id) === 'desert', 'clicking picked the wrong track');
+  await page.keyboard.press('KeyP'); await clickPanelButton(page, 2);
+  await page.click('#kart-back');
+  await page.waitForFunction(() => __tcf.state === 'drive'); await step(page, 60);
+  assert(await page.evaluate(() => __tcf.state) === 'drive', 'the gate pulled the car straight back in');
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('kart races: every track joins up, and has boosts, jumps, stars and baddies on the sidelines', async () => {
+  const { page } = await openKarts();
+  const problems = await page.evaluate(() => __tcf.Kart.TRACKS.flatMap(t => { __tcf.Kart.build(t); const bad = [], say = m => bad.push(t.id + ': ' + m);
+    if (Math.abs(t.y[t.n - 1]) > 40) say('the road does not end at the height it starts: ' + t.y[t.n - 1]);
+    if (t.rampList.length < 2 || t.padList.length < 4 || t.starList.length < 40 || t.foes.length < 4) say('something is missing');
+    for (const r of t.rampList) { if (r.s + 60 > t.n) say('a ramp is too near the finish'); for (const p of t.padList) if (p.s + 4 > r.s && p.s < r.s + 8) say('a boost pad is under a ramp'); }
+    return bad; }));
+  assert(!problems.length, problems.join('; '));
+  await page.close();
+});
+
+for (const id of ['meadow', 'desert', 'candy', 'castle']) await test(`kart races: ${id} can be raced to the end, with jumps, boosts and things being thrown`, async () => {
+  const { page, errors } = await openKarts();
+  const r = await raceTo(page, id, 'steer');
+  assert(r.phase === 'done' && r.laps === 3 && !r.bad, 'did not finish 3 laps: ' + JSON.stringify(r));
+  assert(r.air > 60 && r.boost > 60 && r.thrown > 0 && r.stars > 10, 'something never happened: ' + JSON.stringify(r));
+  assert(r.secs > 45 && r.secs < 150, `the race took ${r.secs} seconds`);
+  await step(page, 200);
+  await page.waitForSelector('#panel:not(.hidden)');
+  assert(await page.evaluate(id => JSON.parse(localStorage.getItem('tcf-kart-best'))[id].t > 0, id), 'the best time was not saved');
+  await clickPanelButton(page, 2);
+  await page.waitForFunction(() => __tcf.state === 'drive');
+  assert(await page.evaluate(() => __tcf.Drive.data.run.stars) >= r.stars, 'the stars were lost on the way back to the map');
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('kart races: a banana skin spins you round, and hopping clears it', async () => {
+  const { page, errors } = await openKarts();
+  const go = hop => page.evaluate(hop => { const T = __tcf; T.Kart.race('meadow'); const K = T.Kart.data, m = K.me; T.step(180); K.foes = []; K.rivals.forEach(r => { r.z += 30000; });
+    m.x = 0; m.v = 150; K.items = [{ kind: 'banana', item: 'peel', say: 'SPLAT!', z: m.z + 1500, x: 0, y: 0, t: 99, down: true, life: 900 }];
+    if (hop) { T.step(4); dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); } T.step(12); dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' })); return m.spin; }, hop);
+  assert(await go(false) > 0, 'the banana skin did nothing');
+  assert(await go(true) === 0, 'hopping over the banana skin did not work');
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('kart races: baddies switched off on the menu stay away', async () => {
+  const { page } = await openMenu();
+  for (let i = 0; i < 4; i++) await page.click(`#baddies .baddie >> nth=${i}`);
+  await page.click('#play', { force: true });
+  await driveToKarts(page);
+  const kinds = await page.evaluate(() => __tcf.Kart.TRACKS.flatMap(t => { __tcf.Kart.race(t.id); return __tcf.Kart.data.foes.map(f => f.kind); }));
+  assert(kinds.length && kinds.every(k => k.startsWith('boss')), 'still there: ' + kinds);
+  await page.close();
+});
+
+await test('kart races: in littlies mode only holding right finishes, everything is whacked away, and it goes straight back to driving', async () => {
+  const { page, errors } = await openKarts(true);
+  for (const id of ['meadow', 'desert', 'candy', 'castle']) for (const how of ['right', 'none']) {
+    const r = await raceTo(page, id, how);
+    assert(r.phase === 'done' && r.laps === 2 && r.spin === 0 && r.text === 0 && !r.bad, `${id} ${how}: ` + JSON.stringify(r)); }
+  await step(page, 200);
+  assert(await page.evaluate(() => __tcf.state) === 'drive', 'should be back on the driving map');
+  assert(!(await page.isVisible('#panel')), 'there is a panel to read');
+  assert(await page.evaluate(() => !localStorage.getItem('tcf-kart-best')), 'littlies races should not be timed');
+  assert(errors.length === 0, errors.join(' | '));
+  await page.close();
+});
+
+await test('kart races: steer and jump by touch, and the track picker fits a phone', async () => {
+  for (const [w, h] of [[740, 360], [390, 844]]) {
+    const { page, errors } = await openKarts(false, { width: w, height: h }, { hasTouch: true, isMobile: true });
+    const out = await page.evaluate(() => [...document.querySelectorAll('#kart-pick button')].filter(b => { const r = b.getBoundingClientRect(); return r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight; }).length);
+    assert(!out, `${w}x${h}: ${out} buttons are off the screen`);
+    await page.tap('.kart-track[data-track=meadow]');
+    await page.evaluate(() => { __tcf.step(260); __tcf.Kart.data.me.x = 0; });
+    await page.evaluate(() => { const b = document.querySelector('#pad .left'), r = b.getBoundingClientRect(), t = new Touch({ identifier: 1, target: b, clientX: r.left + 20, clientY: r.top + 20 });
+      b.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true })); __tcf.step(20);
+      b.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t], bubbles: true, cancelable: true })); });
+    assert(await page.evaluate(() => __tcf.Kart.data.me.x) < -0.1, 'the left button did not steer');
+    await page.evaluate(() => { const b = document.querySelector('#jump-btn'), t = new Touch({ identifier: 2, target: b }); b.dispatchEvent(new TouchEvent('touchstart', { touches: [t], changedTouches: [t], bubbles: true, cancelable: true })); __tcf.step(3); });
+    assert(await page.evaluate(() => __tcf.Kart.data.me.y) > 0, 'the JUMP button did not hop');
+    assert(errors.length === 0, errors.join(' | '));
+    await page.close();
+  }
+});
+
 await browser.close();
 server.close();
 console.log(`\n${passed} passed, ${failed} failed`);

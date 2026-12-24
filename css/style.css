@@ -241,3 +241,15 @@ button.small { border-radius: 999px; }
 #littlies { font-size: 16px; font-weight: bold; }
 #littlies.on { background: #3fbf5a; border-color: #ffd23f; box-shadow: 0 0 0 3px #ffd23f; }
 @media (max-height: 520px) and (orientation: landscape) { #littlies { font-size: 13px; } }
+
+/* kart races: pick a track */
+.kart-inner { width: min(860px, 96vw); margin: auto; padding: 8px; text-align: center; }
+.kart-inner h2 { font-size: 28px; margin: 4px 0 10px; color: #ffd23f; text-shadow: 2px 2px 0 #e8483b, 4px 4px 0 #2b2540; }
+#kart-tracks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+.kart-track { background: #4b3f74; color: #fff; border: 4px solid #2b2540; border-radius: 18px; padding: 6px; cursor: pointer; font-family: var(--kid-font); box-shadow: 0 4px 0 #2b2540; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; transition: transform .1s; }
+.kart-track canvas { width: 100%; border-radius: 12px; display: block; }
+.kart-track b { font-size: 16px; line-height: 1.15; } .kart-track span { font-size: 14px; margin-top: auto; }
+.kart-track:hover, .kart-track:focus { transform: translateY(-3px); border-color: #ffd23f; outline: none; background: #6a58a8; }
+#kart-back:focus { outline: 3px solid #ffd23f; }
+@media (max-width: 620px) { #kart-tracks { grid-template-columns: 1fr 1fr; } }
+@media (max-height: 520px) and (orientation: landscape) { .kart-inner h2 { font-size: 20px; margin: 0 0 6px; } .kart-track b { font-size: 13px; } .kart-track span { font-size: 12px; } #kart-tracks { margin-bottom: 8px; } }

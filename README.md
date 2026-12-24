@@ -25,6 +25,8 @@ Play straight away in any modern browser on a PC, phone or tablet, or install it
 
 🐷 **Petting zoo!** A calm farmyard to visit between levels: spin the food wheel, feed and pet the animals, and ride a horse. Then take it **show jumping** against the clock!
 
+🏎️ **Kart races!** Pick one of four tracks and race five rivals, with boost pads, big jumps, stars, and baddies throwing things from the side of the road.
+
 ☁️ Clouds and platforms are **wider**, and the bosses are **smaller** and easier to jump on.
 
 </div>
@@ -124,6 +126,24 @@ One button on the farm does it all: it says SPIN, FEED or PET, depending on what
 
 ---
 
+## 🏎️ Kart races
+
+<p align="center"><img src="docs/img/kart-race.png" alt="Racing a kart round Cackle Castle Night while the baddies throw things" width="620"></p>
+
+Follow the road left from the roundabout to the **Kart Races** gate, then pick a track:
+
+<p align="center"><img src="docs/img/kart-tracks.png" alt="Meadow Loop, Dune Jump Dash, Candy Twister and Cackle Castle Night" width="620"></p>
+
+- **Three laps against five rivals.** Your kart drives by itself: you steer, and press **JUMP** to hop.
+- **Boost pads** (red with yellow arrows) make you zoom. **Ramps** send you flying through an arc of stars, with a little boost when you land.
+- **Watch the side of the road!** The baddies throw banana skins, broccoli, sticky goo and spiky balls. Captain Cackle and The Mauve Wizard wait on the castle track. A red spot shows where each thing will land: steer round it or hop over it.
+- Baddies you switch off on the menu stay away here too (but not the two bosses).
+- The game remembers your **best time and place** on every track. Stars count towards your total.
+
+In Littlies mode the kart can't leave the road, the hockey stick bats everything away, there are two laps, and there's no clock or place to worry about.
+
+---
+
 ## 🏰 Boss battle
 
 As you get near the end of a level, the sky turns to night, the path turns to stone and a big castle rises up ahead.
@@ -159,6 +179,7 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 | Jet pack (at 25 stars) | Click the flashing button or press Enter, then hold jump to fly | Tap the flashing button, then hold **JUMP** to fly |
 | Spin, feed and pet (petting zoo) | E or Enter, or click the round button | Tap the round button next to **JUMP** |
 | Go riding (on a horse) | R, or click the button | Tap **🏇 Go riding!** |
+| Kart races | ← → or A / D to steer, Space to hop | ◀ ▶ to steer, **JUMP** to hop |
 | Pause | P or Esc | ❚❚ button, top right |
 | Full screen | ⛶ button on the menu | ⛶ button on the menu |
 
@@ -198,7 +219,7 @@ Littlies levels don't count towards the best score.
 - `docs/img/` has the pictures in this README.
 - **Versions:** bump `GAME_VERSION` in `js/game.js`. When it reaches `main`, the *Release game version* workflow tags it and publishes a GitHub Release, which updates the badge.
 - To play it on your own computer: on **Windows**, double-click `play-local.cmd` (nothing to install; close its window to stop). Anywhere else, run `python -m http.server` in this folder. Then open <http://localhost:8000>.
-- **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the driving map, the five worlds, the petting zoo, the show jumping course, the jet pack, the gum factory ride, the boss fight, the pod-car ending and game over. Add part of a test's name to run only those, such as `npm test -- zoo`. They also run on GitHub after every change (see the Actions tab).
+- **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the driving map, the five worlds, the petting zoo, the show jumping course, the kart races, the jet pack, the gum factory ride, the boss fight, the pod-car ending and game over. Add part of a test's name to run only those, such as `npm test -- zoo`. They also run on GitHub after every change (see the Actions tab).
 
 <div align="center">
 
