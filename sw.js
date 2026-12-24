@@ -3,7 +3,10 @@
 // The saved copy is only used when there is no internet, so the installed app still opens offline.
 const CACHE = 'tcf-offline';
 const CORE = ['./', './index.html', './css/style.css', './js/game.js', './manifest.webmanifest',
-  './icons/icon-192.png', './icons/icon-512.png'];
+  './icons/icon-192.png', './icons/icon-512.png',
+  // every sprite: the browser may reuse its own copy without asking us, so don't wait for them to come past
+  ...['banana', 'blueberry', 'boss_purple_cape', 'boss_red_hair', 'boy_ginger', 'broccoli', 'girl_blonde', 'girl_blue_dress',
+    'girl_red_hair', 'green_blob', 'orange', 'pear', 'spikey', 'strawberry', 'watermelon'].map(n => './assets/' + n + '.png')];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
@@ -20,7 +23,7 @@ self.addEventListener('fetch', e => {
       const res = await fetch(req, { cache: 'no-store' });
       if (res.ok) { // keep a copy (without the ?t= cache-buster) for offline play
         const copy = res.clone(), key = url.origin + url.pathname;
-        caches.open(CACHE).then(c => c.put(key, copy)).catch(() => {});
+        e.waitUntil(caches.open(CACHE).then(c => c.put(key, copy)).catch(() => {})); // stay awake until it is saved
       }
       return res;
     } catch (err) {

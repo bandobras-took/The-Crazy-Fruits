@@ -4,7 +4,7 @@
 // They start a tiny web server, open the game in a headless browser and check
 // that the menus, worlds, boss fight and level ending all still work.
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -136,10 +136,12 @@ await test('the service worker installs and the game still opens with no interne
   const ctx = await browser.newContext({ viewport: { width: 960, height: 544 } });
   const page = await ctx.newPage();
   await page.goto(URL_);
-  await page.waitForFunction(async () => { const r = await navigator.serviceWorker.getRegistration(); return !!(r && r.active); }, null, { timeout: 10000 });
-  await page.reload(); // now controlled by the service worker, which saves the files
+  await page.evaluate(() => navigator.serviceWorker.ready); // installed, so everything the game needs is saved
+  const missing = await page.evaluate(async files => { const out = []; for (const f of files) if (!await caches.match(new URL(f, location.href).href, { ignoreSearch: true })) out.push(f); return out; },
+    ['', 'css/style.css', 'js/game.js', ...(await readdir(join(ROOT, 'assets'))).map(f => 'assets/' + f)]);
+  assert(!missing.length, 'not saved for offline play: ' + missing);
+  await page.reload(); // now controlled by the service worker
   await page.waitForSelector('#tap-start:not(.hidden)');
-  await page.waitForTimeout(500);
   await ctx.setOffline(true);
   await page.reload();
   await page.waitForSelector('#tap-start:not(.hidden)', { timeout: 10000 });
