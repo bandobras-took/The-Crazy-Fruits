@@ -92,7 +92,7 @@ function resize() {
 // ---------------------------------------------------------------- images
 const IMG = {};
 const ASSET_V = 17; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v28';
+const GAME_VERSION = 'v29';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -2483,6 +2483,7 @@ const Kart = (() => {
   const CAM_H = 1100, PZ = 2100, FOCAL = 230, HOR = 105; // camera height, how far the kart is ahead of the camera, zoom, horizon in px
   const UNIT = PZ / FOCAL * 1.12;                              // world units per screen px at the kart, so art is drawn at "kart size"
   const VMAX = 150, BOOST = 222, GR = 2.2, HOP = 26, CLEAR = 60; // speeds per frame, gravity, hop, height that clears a banana skin
+  const TURN = 7; // how fast the hills slide past on bends: about as fast as the road itself turns away
   const RIVALS = 5, SPIN = 48, STUCK = 60, GO = 170, DARK = '#2b2540';
   const CLR = { strawberry: '#ffd23f', watermelon: '#5cc43f', orange: '#4fa8f0', pear: '#b06fc8', blueberry: '#ff9a3c', girl_red_hair: '#3fbfae', girl_blonde: '#ff6fa8', girl_blue_dress: '#8fd8ff', boy_ginger: '#3f6fe0' };
   // road: [strips, bend (right is +), climb]. ramps, pads: [how far round 0-1, side -1 to 1]. baddies: [how far round, side, who]
@@ -2809,7 +2810,7 @@ const Kart = (() => {
     if (me && G.littlies && K.phase !== 'done') { ctx.save(); ctx.translate(x, y); ctx.scale(s * 1.7, s * 1.7); drawHockeyStick({ x: -7, w: 14, y: -38, h: 28, facing: K.whackDir, whackDir: K.whackDir, whackT: K.whack }); ctx.restore(); }
   }
   function backdrop() {
-    const t = K.track, k = 0.6, was = VW, cam = K.sky * 60;
+    const t = K.track, k = 0.6, was = VW, cam = K.sky * TURN;
     ctx.save(); ctx.translate(0, Math.round(HOR - 200 * k)); ctx.scale(k, k); VW = Math.ceil(was / k);
     try { drawSky(cam + 5000, !!t.night, BIOMES[t.biome]); if (t.night) { const w = VW; VW = 500; ctx.save(); ctx.translate(0, -2); drawCastle(0, mod(w / 2 - cam * 0.25 + 900, 1900) - 400); ctx.restore(); VW = w; } } finally { VW = was; ctx.restore(); }
     ctx.fillStyle = t.fog; ctx.fillRect(0, HOR + 2, VW, VH);
