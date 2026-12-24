@@ -23,7 +23,7 @@ Play straight away in any modern browser on a PC, phone or tablet, or install it
 
 🏒 **Littlies mode** for the smallest players: nothing can hurt you, and your hero whacks the baddies with a hockey stick! Switch it on from the menu.
 
-🐷 **Petting zoo!** A calm farmyard to visit between levels: spin the food wheel, feed and pet the animals, and ride a horse. Then take it **show jumping** against the clock!
+🐷 **The farm!** A calm farmyard to visit between levels: spin the food wheel, feed and pet the animals, and ride a horse. Then take it **show jumping** against the clock!
 
 🏎️ **Kart races!** Pick one of four tracks and race five rivals, with boost pads, big jumps, stars, and baddies throwing things from the side of the road.
 
@@ -101,9 +101,9 @@ You can switch any baddie type **off** on the start menu. There are never more t
 
 ---
 
-## 🐮 The petting zoo
+## 🐮 The farm
 
-<p align="center"><img src="docs/img/petting-zoo.png" alt="The farmyard petting zoo with its big food wheel, a barn and a horse ride" width="620"></p>
+<p align="center"><img src="docs/img/farm.png" alt="The farmyard with its big food wheel, a barn and a horse ride" width="620"></p>
 
 Follow the road down from the roundabout to a calm little farmyard. There are no baddies and nothing can hurt you.
 
@@ -177,7 +177,7 @@ When the boss is beaten, grab the big star. Then the pod cars roll in, you hop i
 | Move | ← → arrow keys, or A / D | ◀ ▶ buttons, bottom left |
 | Jump | Space, W, ↑ or Z | **JUMP** button, bottom right |
 | Jet pack (at 25 stars) | Click the flashing button or press Enter, then hold jump to fly | Tap the flashing button, then hold **JUMP** to fly |
-| Spin, feed and pet (petting zoo) | E or Enter, or click the round button | Tap the round button next to **JUMP** |
+| Spin, feed and pet (farm) | E or Enter, or click the round button | Tap the round button next to **JUMP** |
 | Go riding (on a horse) | R, or click the button | Tap **🏇 Go riding!** |
 | Kart races | Hold ↑ or W to go, ← → or A / D to steer, Space to hop | Hold **GAS** to go, ◀ ▶ to steer, **JUMP** to hop |
 | Pause | P or Esc | ❚❚ button, top right |
@@ -219,7 +219,7 @@ Littlies levels don't count towards the best score.
 - `docs/img/` has the pictures in this README.
 - **Versions:** bump `GAME_VERSION` in `js/game.js`. When it reaches `main`, the *Release game version* workflow tags it and publishes a GitHub Release, which updates the badge.
 - To play it on your own computer: on **Windows**, double-click `play-local.cmd` (nothing to install; close its window to stop). Anywhere else, run `python -m http.server` in this folder. Then open <http://localhost:8000>.
-- **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the driving map, the five worlds, the petting zoo, the show jumping course, the kart races, the jet pack, the gum factory ride, the boss fight, the pod-car ending and game over. Add part of a test's name to run only those, such as `npm test -- zoo`. They also run on GitHub after every change (see the Actions tab).
+- **Play-tests:** `npm install` then `npm test` opens the game in a hidden browser and checks the menus, the driving map, the five worlds, the farm, the show jumping course, the kart races, the jet pack, the gum factory ride, the boss fight, the pod-car ending and game over. Add part of a test's name to run only those, such as `npm test -- farm`. They also run on GitHub after every change (see the Actions tab).
 
 <div align="center">
 

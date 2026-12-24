@@ -57,8 +57,8 @@ const BIOMES = {
     decor: ['palm', 'fern', 'fern', 'bush', 'flower', 'mushroom', 'palm'] },
 };
 const BIOME_IDS = Object.keys(BIOMES);
-// The petting zoo looks like a world on the map but has its own rules (see Farm), so it is never picked for a normal level.
-BIOMES.farm = Object.assign({}, BIOMES.meadow, { name: 'Petting Zoo', sky: ['#6cc0f5', '#c4e9ff', '#fff6dc'], hill1: '#c4e08a', hill2: '#a4d068',
+// The farm looks like a world on the map but has its own rules (see Farm), so it is never picked for a normal level.
+BIOMES.farm = Object.assign({}, BIOMES.meadow, { name: 'Farm', sky: ['#6cc0f5', '#c4e9ff', '#fff6dc'], hill1: '#c4e08a', hill2: '#a4d068',
   top: ['#84cc4a', '#5a9f34', '#b4e87a'], dirt: ['#b07a45', '#93602f', '#c99560'] });
 // The kart tracks sit behind one gate on the map; each track then borrows the look of a real world (see Kart).
 BIOMES.kart = Object.assign({}, BIOMES.meadow, { name: 'Kart Races', top: ['#9d97b8', '#7b7596', '#c4bfda'], leaf: ['#e8483b', '#ffd23f', '#e8483b'] });
@@ -92,7 +92,7 @@ function resize() {
 // ---------------------------------------------------------------- images
 const IMG = {};
 const ASSET_V = 17; // bump when sprites change so browsers fetch the new files
-const GAME_VERSION = 'v29';
+const GAME_VERSION = 'v30';
 function loadImages() {
   const ids = [...HEROES.map(h => h.id), ...Object.keys(MINIONS), ...Object.keys(BOSSES)];
   return Promise.all(ids.map(id => new Promise(res => {
@@ -1779,7 +1779,7 @@ const Drive = (() => {
     { id: 'candy',  short: 'Candy',  x: 1530, y: 280, bx: 1230, by: 240 },
     { id: 'desert', short: 'Desert', x: 270, y: 900, bx: 540, by: 960 },
     { id: 'jungle', short: 'Jungle', x: 1530, y: 900, bx: 1260, by: 960 },
-    { id: 'farm',   short: 'Zoo',    x: 900, y: 905, bx: 820, by: 730 }, // after the worlds: the fruit traffic only uses the first 5 roads
+    { id: 'farm',   short: 'Farm',   x: 900, y: 905, bx: 820, by: 730 }, // after the worlds: the fruit traffic only uses the first 5 roads
     { id: 'kart',   short: 'Karts',  x: 285, y: 590, bx: 590, by: 640 },
   ];
   const STEPS = 48, dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
@@ -1823,7 +1823,7 @@ const Drive = (() => {
     if (!map) buildMap();
     run = Object.assign({ level: 1, stars: 0, lives: START_LIVES, squashed: 0 }, run);
     const from = GATES.find(g => g.id === (run.from || run.prevBiome));
-    // the zoo and the kart tracks stay open, so start far enough back that its gate doesn't pull the car straight in again
+    // the farm and the kart tracks stay open, so start far enough back that its gate doesn't pull the car straight in again
     const p = !from ? { x: HX, y: HY + 62 } : from.id === 'farm' || from.id === 'kart' ? from.road[STEPS - 22] : from.road[STEPS - 10];
     delete run.from;
     D = { run, t: 0, phase: 'drive', pt: 0, to: null, msg: null, parts: [], boost: 0, wet: 0, honk: 0, onRoad: true,
@@ -1964,7 +1964,7 @@ const Drive = (() => {
     get data() { return D; }, GATES };
 })();
 
-// ---------------------------------------------------------------- farmyard petting zoo: a calm little level with nothing to fight
+// ---------------------------------------------------------------- farmyard: a calm little level with nothing to fight
 // Spin the wheel for some food, carry it to the animal that likes it, pet everyone, ride the horses, and leave at the right-hand end.
 const Farm = (() => {
   const W = 115, GY = 13 * T, WHEEL = 620, WHEEL_R = 50, EXIT = 1746, CAR = 1796; // W in tiles, the rest in px
@@ -2392,7 +2392,7 @@ const Farm = (() => {
     shapes([['b', x - 42, GY - 90, 84, 20, color]]); text(label, x, GY - 85, { size: 11, align: 'center' });
   }
   function drawScenery() {
-    drawBarn(850, GY - 10); drawArch(60, 'PETTING ZOO', '#3f9a4a'); drawArch(EXIT - 14, 'BYE BYE!', '#e8483b');
+    drawBarn(850, GY - 10); drawArch(60, 'FARM', '#3f9a4a'); drawArch(EXIT - 14, 'BYE BYE!', '#e8483b');
     for (const [type, xs] of [['tree', [118, 330, 552, 1010, 1240, 1466, 1700]], ['bush', [20, 316, 690, 995, 1254]], ['flower', [100, 344, 540, 700, 1000, 1236, 1480, 1808]], ['grass', [24, 130, 560, 716, 1016, 1260, 1690, 1770]]])
       for (const x of xs) drawDecor({ x, y: GY, type, v: 0 });
   }
